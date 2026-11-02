@@ -21,6 +21,13 @@ services:
       ENVIRONMENT: prod
       REGISTRATION_MODE: closed
       CORS_ORIGINS: http://localhost:8080
+      # First start on an empty database: create this administrator and an empty organization instead of the
+      # demonstration data. Leave all four unset to get the demonstration organization.
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
+      BOOTSTRAP_ORG_NAME: ${BOOTSTRAP_ORG_NAME:-}
+      DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy

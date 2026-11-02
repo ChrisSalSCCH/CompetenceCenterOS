@@ -129,10 +129,14 @@ async def lifespan(app: FastAPI):
             await run_migrations()
             logger.info("Database migrations applied successfully")
             # Demonstration organization: only created while the database has no organization.
+            from services.bootstrap import bootstrap_if_empty
             from services.seed import seed_if_empty
             from services.seed_portfolio import seed_portfolio_if_missing
 
-            await seed_if_empty()
+            # A real installation sets BOOTSTRAP_ADMIN_* and gets an empty organization with one administrator;
+            # only without that configuration the demonstration organization is created.
+            if not await bootstrap_if_empty():
+                await seed_if_empty()
             # Demo organizations created before the portfolio/CRM modules get their sample data once.
             await seed_portfolio_if_missing()
 

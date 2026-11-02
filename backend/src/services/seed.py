@@ -7,6 +7,7 @@ It never touches non-demo organizations.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
@@ -175,10 +176,17 @@ def _t(days: float, hour: int | None = None) -> datetime:
     return base.replace(hour=hour, minute=0, second=0, microsecond=0) if hour is not None else base
 
 
+def _demo_seed_enabled() -> bool:
+    return os.getenv("SEED_DEMO_DATA", "true").strip().lower() != "false"
+
+
 async def seed_if_empty() -> None:
     async with async_session() as db:
         row = await q1(db, "SELECT COUNT(*) AS n FROM organizations")
         if row and row["n"] == 0:
+            if not _demo_seed_enabled():
+                logger.warning("No organization exists, SEED_DEMO_DATA=false and BOOTSTRAP_ADMIN_EMAIL is not set: nothing was created")
+                return
             await seed_demo(db)
             await db.commit()
             logger.info("Demonstration organization created")

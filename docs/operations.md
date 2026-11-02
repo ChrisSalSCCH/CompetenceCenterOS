@@ -19,6 +19,9 @@ Frontend: http://localhost:8080 · API-Dokumentation: http://localhost:8080/api/
 | `APP_ENCRYPTION_KEY` | optional, Schlüssel für gespeicherte KI-Zugangsdaten |
 | `REGISTRATION_MODE` | `closed` – Benutzer legt nur der Administrator an |
 | `DEMO_LOGIN_ENABLED` | `false` schaltet den Demo-Schnellzugang ab |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (oder `_FILE`) | Ersteinrichtung: leere Organisation mit einem Administrator statt Demodaten |
+| `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ORG_NAME`, `BOOTSTRAP_GOVERNANCE_MODE` | optionale Angaben zur Ersteinrichtung |
+| `SEED_DEMO_DATA` | `false`: ohne Ersteinrichtung keine Demodaten bei leerer Datenbank |
 | `CORS_ORIGINS` | erlaubte Browser-Ursprünge |
 | `ENVIRONMENT` | `local`, `dev`, `staging`, `prod` |
 
@@ -36,7 +39,7 @@ Alle Daten liegen in PostgreSQL.
 
 ## Demonstrationsdaten
 
-Beim ersten Start ohne Organisation entsteht die klar gekennzeichnete Demoorganisation (12 Personen, 18 Rollen). Administratoren setzen sie unter Administration zurück. Alle Demokonten teilen ein dokumentiertes Demopasswort; für echte Installationen `DEMO_LOGIN_ENABLED=false` setzen und die Organisation nicht verwenden.
+Beim ersten Start ohne Organisation entsteht die klar gekennzeichnete Demoorganisation (12 Personen, 18 Rollen) – außer `BOOTSTRAP_ADMIN_EMAIL` und ein Passwort sind gesetzt: Dann legt das Backend stattdessen eine leere Organisation mit einem Administrator an (Details im Haupt-README, Abschnitt Ersteinrichtung). Die Ersteinrichtung wirkt nur bei leerer Datenbank, überschreibt kein vorhandenes Konto und stoppt den Start bei ungültigen Angaben. Administratoren setzen sie unter Administration zurück. Alle Demokonten teilen ein dokumentiertes Demopasswort; für echte Installationen `DEMO_LOGIN_ENABLED=false` setzen und die Organisation nicht verwenden.
 
 ## Tests
 
@@ -49,5 +52,6 @@ Beim ersten Start ohne Organisation entsteht die klar gekennzeichnete Demoorgani
 
 - Rollenbesetzungen sind nicht versioniert; die historische Ansicht zeigt Kreise und Rollen, nicht die damalige Besetzung.
 - Dokumente an Rollen und Aufgaben sind Links; Datei-Upload ist geplant.
+- Die Ersteinrichtung legt genau eine Organisation an; weitere Organisationen sind nicht vorgesehen.
 - OIDC/Microsoft Entra ID, MCP, KI-Agenten, semantische Suche und Importe aus anderen Tools sind geplant und nicht umgesetzt.
 - Sitzungen sind zustandslose JWTs; eine serverseitige Sperrliste ist noch nicht vorhanden.

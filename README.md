@@ -85,6 +85,12 @@ Alle Einstellungen kommen aus Umgebungsvariablen des Backend-Containers. Die in 
 | `CORS_ORIGINS` | ja im Betrieb | `http://localhost:5173,http://localhost:3000` | Erlaubte Browser-Ursprünge, kommagetrennt. Muss die öffentliche Adresse enthalten, z. B. `https://kernel.example.org` |
 | `REGISTRATION_MODE` | empfohlen | `open` | `closed` sperrt die Selbstregistrierung. In Compose ist `closed` gesetzt |
 | `DEMO_LOGIN_ENABLED` | empfohlen | `true` | `false` schaltet den Demo-Schnellzugang ab |
+| `BOOTSTRAP_ADMIN_EMAIL` | für echte Installation | leer | E-Mail des ersten Administrators. Aktiviert die Ersteinrichtung (siehe [Erster Start](#erster-start-und-ersteinrichtung)) |
+| `BOOTSTRAP_ADMIN_PASSWORD` | mit E-Mail | leer | Passwort des ersten Administrators, mindestens 12 Zeichen. Alternativ `BOOTSTRAP_ADMIN_PASSWORD_FILE` mit dem Pfad einer eingebundenen Secret-Datei |
+| `BOOTSTRAP_ADMIN_NAME` | nein | `Administrator` | Anzeigename des Administrators |
+| `BOOTSTRAP_ORG_NAME` | nein | `My organization` | Name der ersten Organisation (und ihres obersten Kreises) |
+| `BOOTSTRAP_GOVERNANCE_MODE` | nein | `consent` | Standard-Governance-Verfahren: `direct`, `approval`, `consent` oder `holacracy` |
+| `SEED_DEMO_DATA` | nein | `true` | `false`: ohne `BOOTSTRAP_ADMIN_EMAIL` wird bei leerer Datenbank gar nichts angelegt |
 | `APP_ENCRYPTION_KEY` | nein | `JWT_SECRET` | Schlüssel für gespeicherte KI-Zugangsdaten. Ohne Angabe wird `JWT_SECRET` verwendet; wer ihn trennt, kann `JWT_SECRET` rotieren, ohne gespeicherte Zugangsdaten zu verlieren |
 | `APP_NAME` | nein | `scch/kernel` | Anzeigename in API-Titel und Meldungen |
 | `DEBUG` | nein | `false` | `true` erhöht die Log-Ausführlichkeit |
@@ -150,15 +156,42 @@ server {
 - Bei mehreren Backend-Instanzen starten Sie zuerst eine Instanz, warten auf `/ready` und skalieren erst dann.
 - Die Daten liegen im benannten Volume `pgdata`. `docker compose down` behält es, `docker compose down -v` löscht es unwiderruflich.
 
-### Erster Start und Demodaten
+### Erster Start und Ersteinrichtung
 
-Ist die Datenbank beim Start leer (keine Organisation vorhanden), legt das Backend eine klar gekennzeichnete Demoorganisation mit 12 Personen und 18 Rollen an. Die Demokonten teilen ein in der Anwendung dokumentiertes Passwort.
+Beim Start prüft das Backend, ob schon eine Organisation existiert. Ist die Datenbank leer, gibt es zwei Wege:
 
-Für eine echte Installation gilt:
+| Konfiguration | Ergebnis beim ersten Start |
+|---------------|----------------------------|
+| `BOOTSTRAP_ADMIN_EMAIL` und Passwort gesetzt | **Echte Installation:** eine leere Organisation (`BOOTSTRAP_ORG_NAME`) mit einem obersten Kreis und genau einem Administrator. Keine Demodaten |
+| nichts gesetzt | **Demo:** klar gekennzeichnete Demoorganisation mit 12 Personen und 18 Rollen. Die Demokonten teilen ein in der Anwendung dokumentiertes Passwort |
+| nichts gesetzt und `SEED_DEMO_DATA=false` | es wird nichts angelegt (Warnung im Log) |
 
-- `DEMO_LOGIN_ENABLED=false` setzen, damit die Schnellanmeldung auf der Startseite verschwindet.
-- `REGISTRATION_MODE=closed` beibehalten.
-- Die Demoorganisation nicht für echte Daten verwenden. Einen eigenen Weg, beim ersten Start statt der Demodaten ein leeres Administratorkonto anzulegen, gibt es derzeit nicht. Das ist eine bekannte Einschränkung (siehe [`docs/operations.md`](docs/operations.md)).
+Beispiel für eine echte Installation, in `.env` neben `docker-compose.yml`:
+
+```dotenv
+BOOTSTRAP_ADMIN_EMAIL=admin@example.org
+BOOTSTRAP_ADMIN_PASSWORD=<mindestens 12 Zeichen, selbst erzeugen>
+BOOTSTRAP_ADMIN_NAME=Vorname Nachname
+BOOTSTRAP_ORG_NAME=Meine Organisation
+DEMO_LOGIN_ENABLED=false
+```
+
+```bash
+docker compose up --build -d
+docker compose logs backend | grep -i bootstrap   # Bestätigung der Anlage
+```
+
+Danach melden Sie sich mit dieser E-Mail-Adresse und dem Passwort an und legen unter Administration weitere Personen an.
+
+Regeln der Ersteinrichtung:
+
+- Sie wirkt **nur bei leerer Datenbank**. Existiert schon eine Organisation, werden die Variablen ignoriert. Sie können sie nach dem ersten Start bedenkenlos aus der `.env` entfernen; das ist empfehlenswert, damit das Passwort nicht dauerhaft in der Umgebung liegt.
+- Das Passwort eines bereits vorhandenen Kontos mit derselben E-Mail wird **nie** überschrieben.
+- Unvollständige oder ungültige Angaben (E-Mail ohne Passwort, Passwort unter 12 Zeichen, unbekanntes Governance-Verfahren) lassen das Backend **nicht starten**; die Ursache steht im Log. Es gibt bewusst keinen stillen Rückfall auf Demodaten.
+- Mehrere gleichzeitig startende Instanzen legen die Organisation nur einmal an (Sperre in der Datenbank).
+- Statt des Passworts im Klartext können Sie `BOOTSTRAP_ADMIN_PASSWORD_FILE` auf eine eingebundene Secret-Datei zeigen lassen (Docker/Kubernetes-Secrets).
+
+Für jede echte Installation zusätzlich: `DEMO_LOGIN_ENABLED=false` und `REGISTRATION_MODE=closed`.
 
 ## Updates einspielen
 
@@ -208,6 +241,7 @@ Benutzer und Datenbank heißen in `docker-compose.yml` weiterhin `circleos`; das
 - [ ] `CORS_ORIGINS` enthält nur die echte Adresse
 - [ ] `REGISTRATION_MODE=closed`
 - [ ] `DEMO_LOGIN_ENABLED=false`
+- [ ] Ersteinrichtung mit `BOOTSTRAP_ADMIN_*` statt Demodaten; die Variablen danach aus der Umgebung entfernt
 - [ ] Datenbank-Port 5432 ist nicht veröffentlicht (im mitgelieferten Compose-File ist er es nicht)
 - [ ] `TRUSTED_PROXY_HOPS` passt zur Anzahl der Proxies
 - [ ] Sicherungen laufen und eine Wiederherstellung wurde getestet
@@ -221,6 +255,8 @@ Das Backend setzt von sich aus Sicherheits-Header (u. a. `X-Content-Type-Options
 |---------|-------------------|
 | `set JWT_SECRET` oder `set POSTGRES_PASSWORD` beim Start | Variable nicht gesetzt. In der Shell exportieren oder in `.env` eintragen |
 | Backend startet nicht, Log zeigt Migrationsfehler | Fehlermeldung in `docker compose logs backend` lesen; Datenbank nicht von Hand ändern |
+| Backend startet nicht, Log nennt `BOOTSTRAP_...` | Ersteinrichtung unvollständig oder ungültig (E-Mail, Passwort mindestens 12 Zeichen, Governance-Verfahren). Wert korrigieren und neu starten |
+| Anmeldung mit den Bootstrap-Daten klappt nicht | Es existierte schon eine Organisation oder ein Konto mit dieser E-Mail; dann wurden die Variablen ignoriert bzw. das Passwort nicht geändert. Im Log nach `Bootstrap` suchen |
 | Backend kann die Datenbank nicht erreichen | `POSTGRES_PASSWORD` passt nicht zum bestehenden Volume, oder `db` ist noch nicht gesund (`docker compose ps`) |
 | Anmeldung im Browser schlägt mit CORS-Fehler fehl | `CORS_ORIGINS` enthält nicht exakt die Adresse in der Browserzeile (Schema, Host, Port) |
 | Nach Update bei allen Nutzern abgemeldet | `JWT_SECRET` wurde geändert |
