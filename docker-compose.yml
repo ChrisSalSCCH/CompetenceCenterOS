@@ -20,7 +20,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       ENVIRONMENT: prod
       REGISTRATION_MODE: closed
-      CORS_ORIGINS: http://localhost:8080
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+      BOOTSTRAP_GOVERNANCE_MODE: ${BOOTSTRAP_GOVERNANCE_MODE:-}
       # First start on an empty database: create this administrator and an empty organization instead of the
       # demonstration data. Leave all four unset to get the demonstration organization.
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}

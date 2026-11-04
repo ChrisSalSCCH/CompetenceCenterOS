@@ -11,6 +11,7 @@ node_modules.tar
 
 # Build
 .vite/
+frontend/dist/
 
 # Test artifacts
 .coverage*
@@ -27,7 +28,11 @@ frontend/playwright-report/
 .vscode/
 *.sw?
 
-# Environment
+# Environment: only .env.example is committed
 .env
-.env.local
+.env.*
+!.env.example
 .xaio_env.json
+
+# Database dumps
+*.dump
