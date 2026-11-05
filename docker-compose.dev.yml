@@ -1,0 +1,7 @@
+# Development override: publishes PostgreSQL on localhost only, so a backend started from VS Code can reach it.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait db
+# Never use this file in production.
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"

@@ -4,6 +4,10 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 import xaioDesignPlugin from './vite-plugin-xaio-design'
 
+// Local development outside the workspace runner (e.g. VS Code): set DEV_API_TARGET to the backend address and
+// /api/* and /health are forwarded there, just like nginx does in the Docker image. Unset = no proxy.
+const devApiTarget = process.env.DEV_API_TARGET
+
 export default defineConfig({
   cacheDir: '.vite',
   plugins: [
@@ -20,8 +24,10 @@ export default defineConfig({
   server: {
     port: 3000,
     cors: true, // Enable CORS for html2canvas screenshot capture
-    // No proxy here — the workspace-runner handles /api/* proxying
-    // to the backend in both local and cloud modes.
+    // The workspace-runner handles /api/* proxying in the workspace; DEV_API_TARGET enables it for VS Code.
+    proxy: devApiTarget
+      ? { '/api': { target: devApiTarget, changeOrigin: true }, '/health': { target: devApiTarget, changeOrigin: true } }
+      : undefined,
   },
   // Build optimizations to reduce render-blocking resources
   build: {

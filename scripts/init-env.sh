@@ -26,6 +26,7 @@ db=$(random_hex 16)
 awk -v jwt="$jwt" -v db="$db" '
   /^JWT_SECRET=/        { print "JWT_SECRET=" jwt; next }
   /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" db; next }
+  /^# DATABASE_URL=/    { print "DATABASE_URL=postgresql://circleos:" db "@localhost:5432/circleos"; next }
   { print }
 ' .env.example > .env
 

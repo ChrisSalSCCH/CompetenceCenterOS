@@ -25,6 +25,7 @@ $db = New-RandomHex 16
 $lines = Get-Content '.env.example' | ForEach-Object {
   if ($_ -match '^JWT_SECRET=') { "JWT_SECRET=$jwt" }
   elseif ($_ -match '^POSTGRES_PASSWORD=') { "POSTGRES_PASSWORD=$db" }
+  elseif ($_ -match '^# DATABASE_URL=') { "DATABASE_URL=postgresql://circleos:${db}@localhost:5432/circleos" }
   else { $_ }
 }
 # UTF-8 without BOM, so docker compose reads the first variable correctly.
