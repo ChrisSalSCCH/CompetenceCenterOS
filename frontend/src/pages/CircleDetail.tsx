@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Pencil, Plus } from 'lucide-react'
+import { MoveRight, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, EmptyState, ErrorBlock, ItemList, LoadingBlock, ModePill, PageHeader, Pill, ProgressBar, PriorityPill, Section, Stat, StatusPill } from '@/components/kit'
 import { HistoryTimeline } from '@/components/HistoryTimeline'
-import { CircleFormDialog, RoleFormDialog } from '@/components/StructureForms'
+import { CircleFormDialog, MoveCircleDialog, RoleFormDialog } from '@/components/StructureForms'
 import { useSession } from '@/contexts/SessionContext'
 import { fmtDate, fmtDateTime, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
@@ -44,17 +44,19 @@ export default function CircleDetail() {
   const { id } = useParams()
   const { t, lang } = useT()
   const navigate = useNavigate()
-  const { isObserver } = useSession()
+  const { isObserver, isAdmin } = useSession()
   const { data, isLoading, error } = useGet<CircleFull>(id ? `/circles/${id}` : null)
   const { data: dash } = useGet<Dashboard>(id ? `/circles/${id}/dashboard` : null)
   const { data: structure } = useGet<Structure>('/structure')
   const [circleDlg, setCircleDlg] = useState(false)
+  const [moveDlg, setMoveDlg] = useState(false)
   const [roleDlg, setRoleDlg] = useState(false)
   const none = t('None defined')
 
   if (isLoading) return <LoadingBlock rows={6} />
   if (error || !data) return <ErrorBlock message={error?.message} />
   const circles = structure?.circles ?? []
+  const canMove = !isObserver && (isAdmin || data.parent_id !== null) && circles.length > 1
 
   return (
     <>
@@ -71,6 +73,7 @@ export default function CircleDetail() {
           <>
             <ModePill mode={data.effective_mode} />
             {!isObserver && <Button variant="outline" size="sm" onClick={() => setCircleDlg(true)}><Pencil className="mr-1 h-4 w-4" />{t('Edit')}</Button>}
+            {canMove && <Button variant="outline" size="sm" onClick={() => setMoveDlg(true)}><MoveRight className="mr-1 h-4 w-4" />{t('Move')}</Button>}
             {!isObserver && <Button size="sm" onClick={() => setRoleDlg(true)}><Plus className="mr-1 h-4 w-4" />{t('New role')}</Button>}
           </>
         }
@@ -252,6 +255,7 @@ export default function CircleDetail() {
       </Tabs>
 
       <CircleFormDialog open={circleDlg} onOpenChange={setCircleDlg} circles={circles} circle={circles.find((c) => c.id === data.id)} />
+      <MoveCircleDialog open={moveDlg} onOpenChange={setMoveDlg} circles={circles} circle={circles.find((c) => c.id === data.id)} />
       <RoleFormDialog open={roleDlg} onOpenChange={setRoleDlg} circles={circles} circleId={data.id} />
     </>
   )

@@ -42,6 +42,8 @@ Strukturänderungen sind **Änderungsoperationen** (`create_/update_/delete_` f�
 - Die Annahme wendet alle Operationen in **einer** Transaktion an. Schlägt eine fehl, bleibt die Struktur unverändert. Abgelehnte Anträge ändern nichts.
 - Jede angewendete Operation schreibt einen versionierten Vorher/Nachher-Snapshot nach `governance_changes` (inkl. Akteur, Antrag, Begründung). Daraus entsteht die Historie und die Strukturansicht zu einem beliebigen Datum (`GET /api/structure?as_of=`).
 - Zyklen in verschachtelten Kreisen werden serverseitig verhindert (`would_create_cycle`).
+- Es kann mehrere oberste Kreise geben (Kreise ohne übergeordneten Kreis). Nur Administratoren legen sie an, machen einen Kreis dazu oder entfernen sie, und zwar immer direkt, weil es keinen übergeordneten Kreis gibt, der darüber entscheiden könnte. Der letzte verbleibende Kreis lässt sich nicht entfernen.
+- Kreise lassen sich samt ihren Unterkreisen und Rollen unter einen anderen Kreis verschieben (`PATCH /api/circles/{id}` mit `parent_id`; `null` macht ihn zum obersten Kreis). Beim Anwenden muss die ausführende Person im Zielkreis governen dürfen; die Verschiebung steht als eigener Eintrag im Governance-Verlauf. Der geerbte Governance-Workflow richtet sich danach nach dem neuen übergeordneten Kreis.
 
 ## KI-Schicht
 

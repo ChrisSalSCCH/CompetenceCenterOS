@@ -14,6 +14,7 @@ from services.ctx import (
     can_govern,
     circle_ancestors,
     effective_mode,
+    require_admin,
     require_circle,
     require_govern,
     require_role,
@@ -21,7 +22,7 @@ from services.ctx import (
 )
 from services.dbx import DbDep, err, q, q1, x
 from services.events import audit, notify
-from services.governance import ChangeOp, submit_structural_change
+from services.governance import ChangeOp, apply_op, submit_structural_change, validate_circle_move
 from services.orgdata import history_rows, load_structure, load_structure_as_of
 
 router = APIRouter(prefix="/api", tags=["structure"])
@@ -39,7 +40,7 @@ Items = Annotated[list[ItemIn], Field(max_length=60)]
 
 
 class CircleCreate(BaseModel):
-    parent_id: UUID
+    parent_id: UUID | None = None  # None creates a top-level circle (administrators only)
     name: str = Field(min_length=1, max_length=120)
     purpose: str = Field(default="", max_length=2000)
     description: str = Field(default="", max_length=10000)
@@ -51,7 +52,7 @@ class CircleCreate(BaseModel):
 
 
 class CircleUpdate(BaseModel):
-    parent_id: UUID | None = None
+    parent_id: UUID | None = None  # set: move below that circle; explicit null: make it top-level (administrators only)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     purpose: str | None = Field(default=None, max_length=2000)
     description: str | None = Field(default=None, max_length=10000)
@@ -285,11 +286,22 @@ def _result(res: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@router.post("/circles", summary="Create a circle (directly or via governance proposal)")
+@router.post(
+    "/circles",
+    summary="Create a circle (directly or via governance proposal); without a parent it becomes a top-level circle",
+    responses={403: {"description": "Only administrators may create top-level circles"}},
+)
 async def create_circle(body: CircleCreate, ctx: CtxDep, db: DbDep) -> dict:
     require_write(ctx)
-    await require_circle(db, ctx, body.parent_id)
     data = body.model_dump(mode="json", exclude={"reason"})
+    if body.parent_id is None:
+        # A top-level circle has no parent whose governance could decide on it: administrators create it directly.
+        require_admin(ctx)
+        change = await apply_op(db, ctx, ChangeOp(op="create_circle", data=data), proposal_id=None, source="direct", reason=body.reason or None)
+        await audit(db, ctx, "governance.direct_change", "circle", change["entity_id"], f"Create top-level circle “{body.name}”", {"changes": [change["summary"]]})
+        await db.commit()
+        return {"applied": True, "mode": "direct", "entity_id": change["entity_id"]}
+    await require_circle(db, ctx, body.parent_id)
     res = await submit_structural_change(
         db, ctx, body.parent_id, [ChangeOp(op="create_circle", data=data)],
         title=f"Create circle “{body.name}”", reason=body.reason,
@@ -298,13 +310,20 @@ async def create_circle(body: CircleCreate, ctx: CtxDep, db: DbDep) -> dict:
     return _result(res)
 
 
-@router.patch("/circles/{circle_id}", summary="Edit or move a circle", responses={409: {"description": "Cycle or root restriction"}})
+@router.patch(
+    "/circles/{circle_id}",
+    summary="Edit or move a circle (below another circle, or to the top level with parent_id null)",
+    responses={403: {"description": "Only administrators may create top-level circles"}, 409: {"description": "The move would create a loop"}},
+)
 async def update_circle(circle_id: UUID, body: CircleUpdate, ctx: CtxDep, db: DbDep) -> dict:
     require_write(ctx)
     circle = await require_circle(db, ctx, circle_id)
     data = body.model_dump(mode="json", exclude_unset=True, exclude={"reason"})
     if not data:
         raise err(422, "NO_CHANGES", "Nothing to change.")
+    if "parent_id" in data:
+        # Reject impossible moves right away; the authority over the target is checked when the change is applied.
+        await validate_circle_move(db, ctx, circle_id, data["parent_id"], enforce_authority=False)
     res = await submit_structural_change(
         db, ctx, circle_id, [ChangeOp(op="update_circle", id=circle_id, data=data)],
         title=f"Change circle “{circle['name']}”", reason=body.reason,
@@ -313,7 +332,7 @@ async def update_circle(circle_id: UUID, body: CircleUpdate, ctx: CtxDep, db: Db
     return _result(res)
 
 
-@router.delete("/circles/{circle_id}", summary="Remove an empty circle")
+@router.delete("/circles/{circle_id}", summary="Remove an empty circle", responses={409: {"description": "Circle not empty, or the last remaining circle"}})
 async def delete_circle(circle_id: UUID, ctx: CtxDep, db: DbDep, reason: str = "") -> dict:
     require_write(ctx)
     circle = await require_circle(db, ctx, circle_id)

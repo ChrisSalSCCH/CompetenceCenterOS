@@ -296,9 +296,29 @@ async def apply_op(
     return await handler(db, ctx, op, d, org, proposal_id, source, reason)
 
 
+async def validate_circle_move(db, ctx: Ctx, circle_id: UUID | None, new_parent: Any, *, enforce_authority: bool) -> UUID | None:
+    """Check where a circle may be placed and return the parent id (None = top level).
+
+    Top-level circles belong to the organization itself, so only administrators may create them or
+    turn a circle into one. A move under another circle must not create a loop. With `enforce_authority`
+    (when the change is applied, not when a proposal is only submitted) the person applying it must also
+    hold governance authority over the target circle.
+    """
+    if new_parent in (None, ""):
+        if ctx.level != "org_admin":
+            raise err(403, "TOP_LEVEL_ADMIN_ONLY", "Only organization administrators can create or change top-level circles.", "parent_id")
+        return None
+    parent = await _ensure_circle(db, ctx.org_id, new_parent)
+    if circle_id is not None and would_create_cycle(await _parent_map(db, ctx.org_id), str(circle_id), str(parent)):
+        raise err(409, "CIRCLE_CYCLE", "A circle cannot be moved below itself or one of its subcircles.", "parent_id")
+    if enforce_authority and not await can_govern(db, ctx, parent):
+        raise err(403, "GOVERNANCE_FORBIDDEN", "You do not hold a governance role for the target circle.", "parent_id")
+    return parent
+
+
 async def _create_circle(db, ctx, op, d, org, pid, source, reason):
     name = _clean_name(d, True)
-    parent_id = await _ensure_circle(db, org, d.get("parent_id"))
+    parent_id = await validate_circle_move(db, ctx, None, d.get("parent_id"), enforce_authority=False)
     row = await q1(
         db,
         """INSERT INTO circles (organization_id, parent_id, name, purpose, description, governance_mode, created_by, updated_by)
@@ -327,13 +347,13 @@ async def _update_circle(db, ctx, op, d, org, pid, source, reason):
             sets[k] = str(d[k])
     if "governance_mode" in d:
         sets["governance_mode"] = _check_mode(d["governance_mode"])
+    moved_to: str | None = None
     if "parent_id" in d:
-        if before["parent_id"] is None:
-            raise err(409, "ROOT_CIRCLE_FIXED", "The root circle cannot be moved below another circle.")
-        new_parent = await _ensure_circle(db, org, d["parent_id"])
-        if would_create_cycle(await _parent_map(db, org), str(cid), str(new_parent)):
-            raise err(409, "CIRCLE_CYCLE", "A circle cannot be moved below itself or one of its subcircles.", "parent_id")
-        sets["parent_id"] = new_parent
+        new_parent = await validate_circle_move(db, ctx, cid, d["parent_id"], enforce_authority=True)
+        if str(new_parent) != str(before["parent_id"]) and not (new_parent is None and before["parent_id"] is None):
+            sets["parent_id"] = new_parent
+            target = await q1(db, "SELECT name FROM circles WHERE id = :id", id=new_parent) if new_parent else None
+            moved_to = target["name"] if target else ""
     if sets:
         cols = ", ".join(f"{k} = :{k}" for k in sets)
         await x(db, f"UPDATE circles SET {cols}, updated_at = NOW(), updated_by = :actor WHERE id = :id",
@@ -343,6 +363,8 @@ async def _update_circle(db, ctx, op, d, org, pid, source, reason):
             await _replace_items(db, ctx, key, d[key], circle_id=cid)
     after = await circle_snapshot(db, org, cid)
     summary = f"Updated circle “{after['name']}”"
+    if moved_to is not None:
+        summary = f"Moved circle “{after['name']}” below “{moved_to}”" if moved_to else f"Made circle “{after['name']}” a top-level circle"
     await record_change(db, ctx, proposal_id=pid, circle_id=cid, entity_type="circle", entity_id=cid, op="update",
                         before=before, after=after, source=source, summary=summary, reason=reason)
     return {"entity_type": "circle", "entity_id": cid, "op": "update", "summary": summary}
@@ -352,7 +374,11 @@ async def _delete_circle(db, ctx, op, d, org, pid, source, reason):
     cid = await _ensure_circle(db, org, op.id)
     before = await circle_snapshot(db, org, cid)
     if before["parent_id"] is None:
-        raise err(409, "ROOT_CIRCLE_FIXED", "The root circle cannot be removed.")
+        if ctx.level != "org_admin":
+            raise err(403, "TOP_LEVEL_ADMIN_ONLY", "Only organization administrators can create or change top-level circles.")
+        others = await q1(db, "SELECT COUNT(*) AS n FROM circles WHERE organization_id = :o AND deleted_at IS NULL AND id <> :id", o=org, id=cid)
+        if not others["n"]:
+            raise err(409, "LAST_CIRCLE_FIXED", "The last remaining circle cannot be removed.")
     kids = await q1(db, "SELECT COUNT(*) AS n FROM circles WHERE parent_id = :id AND deleted_at IS NULL", id=cid)
     roles = await q1(db, "SELECT COUNT(*) AS n FROM roles WHERE circle_id = :id AND deleted_at IS NULL", id=cid)
     if kids["n"] or roles["n"]:

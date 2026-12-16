@@ -1,5 +1,18 @@
 import type { CircleNode, GovMode, RoleNode } from '@/lib/types'
 
+/** Select value that stands for "no parent circle" (a top-level circle). */
+export const TOP_LEVEL = '__top__'
+
+/** Circles a given circle may be moved below: everything except itself and its own subcircles. */
+export function moveTargets(circles: CircleNode[], circleId: string): CircleNode[] {
+  const blocked = new Set([circleId, ...descendantIds(circles, circleId)])
+  return circles.filter((c) => !blocked.has(c.id))
+}
+
+export function topLevelCircles(circles: CircleNode[]): CircleNode[] {
+  return circles.filter((c) => c.parent_id === null)
+}
+
 export function childrenOf(circles: CircleNode[], id: string): CircleNode[] {
   return circles.filter((c) => c.parent_id === id)
 }

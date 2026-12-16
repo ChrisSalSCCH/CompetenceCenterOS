@@ -44,7 +44,7 @@ function nodeStroke(isCircle: boolean, filled: boolean, selected: boolean): stri
   return filled ? 'hsl(var(--forest))' : 'hsl(var(--ochre))'
 }
 
-function buildTree(data: OrgData, collapsed: Set<string>, withRoles: boolean): Datum | null {
+function buildTree(data: OrgData, collapsed: Set<string>, withRoles: boolean, rootLabel: string): Datum | null {
   const roots = data.circles.filter((c) => c.parent_id === null)
   const make = (c: CircleNode): Datum => {
     const isCollapsed = collapsed.has(c.id)
@@ -65,7 +65,8 @@ function buildTree(data: OrgData, collapsed: Set<string>, withRoles: boolean): D
   }
   if (roots.length === 0) return null
   if (roots.length === 1) return make(roots[0])
-  return { id: 'virtual', name: 'Organization', kind: 'circle', filled: true, holders: [], searchText: '', children: roots.map(make) }
+  // Several top-level circles hang below one virtual node that stands for the organization itself.
+  return { id: 'virtual', name: rootLabel, kind: 'circle', filled: true, holders: [], searchText: '', children: roots.map(make) }
 }
 
 function matchedIds(root: Datum, filter: string): Set<string> | null {
@@ -105,7 +106,7 @@ export function CircleMap({ data, selected, onSelect, filter, collapsed, focusId
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number } | null>(null)
 
-  const root = useMemo(() => buildTree(data, collapsed, true), [data, collapsed])
+  const root = useMemo(() => buildTree(data, collapsed, true, t('Organization')), [data, collapsed, t])
   const nodes = useMemo(() => {
     if (!root) return []
     const h = hierarchy(root).sum((d) => d.value ?? 0)
@@ -271,7 +272,7 @@ export function CircleMap({ data, selected, onSelect, filter, collapsed, focusId
 
 export function OrgTree({ data, selected, onSelect, filter, collapsed, onToggle }: Readonly<ViewProps>) {
   const { t } = useT()
-  const root = useMemo(() => buildTree(data, collapsed, true), [data, collapsed])
+  const root = useMemo(() => buildTree(data, collapsed, true, t('Organization')), [data, collapsed, t])
   const layout = useMemo(() => {
     if (!root) return null
     const h = hierarchy(root)

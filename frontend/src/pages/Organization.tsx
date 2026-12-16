@@ -1,26 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, History, Maximize2, Minimize2, Pencil, Plus, Search, Trash2, UnfoldVertical } from 'lucide-react'
+import { ChevronRight, History, Maximize2, Minimize2, MoveRight, Pencil, Plus, Search, Trash2, UnfoldVertical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CircleMap, OrgList, OrgTree, type Selection } from '@/components/OrgViews'
-import { CircleFormDialog, RoleFormDialog, useSubmitFeedback } from '@/components/StructureForms'
+import { CircleFormDialog, MoveCircleDialog, RoleFormDialog, useSubmitFeedback } from '@/components/StructureForms'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Avatar, ErrorBlock, ItemList, LoadingBlock, ModePill, PageHeader, Pill } from '@/components/kit'
 import { useSession } from '@/contexts/SessionContext'
 import { useAct, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
-import { effectiveMode, pathTo } from '@/lib/structure'
+import { TOP_LEVEL, effectiveMode, pathTo, topLevelCircles } from '@/lib/structure'
 import type { Structure, SubmitResult } from '@/lib/types'
 
 type ViewMode = 'map' | 'tree' | 'list'
 
 export default function Organization() {
   const { t } = useT()
-  const { session, isObserver, canGovern } = useSession()
+  const { session, isObserver, isAdmin, canGovern } = useSession()
   const act = useAct()
   const feedback = useSubmitFeedback()
   const [view, setView] = useState<ViewMode>('map')
@@ -34,6 +34,7 @@ export default function Organization() {
   const wrap = useRef<HTMLDivElement>(null)
   const [circleDlg, setCircleDlg] = useState<{ open: boolean; circleId?: string; parentId?: string }>({ open: false })
   const [roleDlg, setRoleDlg] = useState<{ open: boolean; roleId?: string; circleId?: string }>({ open: false })
+  const [moveId, setMoveId] = useState<string | null>(null)
 
   const { data, isLoading, error } = useGet<Structure>('/structure', { as_of: asOf ? `${asOf}T23:59:59Z` : undefined })
 
@@ -45,11 +46,14 @@ export default function Organization() {
 
   const historical = Boolean(asOf)
   const canEdit = !isObserver && !historical
-  const circles = data?.circles ?? []
+  const circles = useMemo(() => data?.circles ?? [], [data])
   const roles = data?.roles ?? []
   const selCircle = selected?.kind === 'circle' ? circles.find((c) => c.id === selected.id) : undefined
   const selRole = selected?.kind === 'role' ? roles.find((r) => r.id === selected.id) : undefined
-  const crumbs = useMemo(() => (focusId ? pathTo(circles, focusId) : circles.filter((c) => !c.parent_id)), [circles, focusId])
+  const crumbs = useMemo(() => (focusId ? pathTo(circles, focusId) : topLevelCircles(circles)), [circles, focusId])
+  // Administrators start a new circle at the top level; everyone else below the first circle they can see.
+  const defaultParentId = isAdmin ? TOP_LEVEL : topLevelCircles(circles)[0]?.id
+  const canCreateCircle = isAdmin || circles.length > 0
 
   const toggle = (id: string) =>
     setCollapsed((prev) => {
@@ -79,6 +83,9 @@ export default function Organization() {
         subtitle={t('Navigate from the whole organization down to a single role. Click a circle to zoom in; click it again to zoom out.')}
         actions={
           <>
+            {canEdit && edit && isAdmin && (
+              <Button variant="outline" size="sm" onClick={() => setCircleDlg({ open: true, parentId: TOP_LEVEL })}><Plus className="mr-1 h-4 w-4" />{t('Top-level circle')}</Button>
+            )}
             {canEdit && (
               <div className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5">
                 <Pencil className="h-4 w-4 text-muted-foreground" aria-hidden />
@@ -148,8 +155,8 @@ export default function Organization() {
                 <div className="text-sm text-muted-foreground">
                   <p className="font-display text-lg text-foreground">{t('Select a circle or role')}</p>
                   <p className="mt-1">{t('Details appear here. Roles with a dashed outline have no assigned person.')}</p>
-                  {canEdit && edit && circles.length > 0 && (
-                    <Button className="mt-4" size="sm" onClick={() => setCircleDlg({ open: true, parentId: circles.find((c) => !c.parent_id)?.id })}><Plus className="mr-1 h-4 w-4" />{t('New circle')}</Button>
+                  {canEdit && edit && canCreateCircle && (
+                    <Button className="mt-4" size="sm" onClick={() => setCircleDlg({ open: true, parentId: defaultParentId })}><Plus className="mr-1 h-4 w-4" />{t('New circle')}</Button>
                   )}
                 </div>
               )}
@@ -178,7 +185,10 @@ export default function Organization() {
                       <Button size="sm" variant="secondary" onClick={() => setCircleDlg({ open: true, circleId: selCircle.id })}><Pencil className="mr-1 h-4 w-4" />{t('Edit')}</Button>
                       <Button size="sm" variant="secondary" onClick={() => setCircleDlg({ open: true, parentId: selCircle.id })}><Plus className="mr-1 h-4 w-4" />{t('Subcircle')}</Button>
                       <Button size="sm" variant="secondary" onClick={() => setRoleDlg({ open: true, circleId: selCircle.id })}><Plus className="mr-1 h-4 w-4" />{t('Role')}</Button>
-                      {selCircle.parent_id && (
+                      {(isAdmin || selCircle.parent_id) && circles.length > 1 && (
+                        <Button size="sm" variant="secondary" onClick={() => setMoveId(selCircle.id)}><MoveRight className="mr-1 h-4 w-4" />{t('Move')}</Button>
+                      )}
+                      {(selCircle.parent_id || (isAdmin && circles.length > 1)) && (
                         <ConfirmDialog
                           trigger={<Button size="sm" variant="ghost" className="text-destructive"><Trash2 className="mr-1 h-4 w-4" />{t('Remove')}</Button>}
                           title={t('Remove this circle?')}
@@ -230,6 +240,7 @@ export default function Organization() {
       </div>
 
       <CircleFormDialog open={circleDlg.open} onOpenChange={(v) => setCircleDlg((s) => ({ ...s, open: v }))} circles={circles} circle={circles.find((c) => c.id === circleDlg.circleId)} parentId={circleDlg.parentId} />
+      <MoveCircleDialog open={moveId !== null} onOpenChange={(v) => { if (!v) setMoveId(null) }} circles={circles} circle={circles.find((c) => c.id === moveId)} />
       <RoleFormDialog open={roleDlg.open} onOpenChange={(v) => setRoleDlg((s) => ({ ...s, open: v }))} circles={circles} role={roles.find((r) => r.id === roleDlg.roleId)} circleId={roleDlg.circleId} />
     </>
   )

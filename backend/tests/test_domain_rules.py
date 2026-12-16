@@ -10,8 +10,9 @@ from routes.goals import kr_progress, metric_progress, rollup
 from routes.governance import _comment_allowed
 from services.analysis import find_overlaps, jaccard, stem, stems, tokenize
 from services.assistant import build_role_template, classify, detect_lang
-from services.ctx import would_create_cycle
-from services.governance import ChangeOp, acceptance_blocker, next_status
+from fastapi import HTTPException
+from services.ctx import Ctx, would_create_cycle
+from services.governance import ChangeOp, acceptance_blocker, next_status, validate_circle_move
 from services.search import query_stems, rank_roles
 
 
@@ -32,6 +33,35 @@ class TestCircleCycles:
     def test_corrupt_existing_loop_is_refused(self):
         looped = {"x": "y", "y": "x", "z": None}
         assert would_create_cycle(looped, "z", "x") is True
+
+    def test_moving_to_the_top_level_is_never_a_cycle(self):
+        assert would_create_cycle(self.parents, "c", None) is False
+
+    def test_top_level_circle_can_move_below_another_top_level_circle(self):
+        parents = {**self.parents, "other": None}
+        assert would_create_cycle(parents, "root", "other") is False
+        assert would_create_cycle(parents, "other", "c") is False
+
+    def test_top_level_circle_cannot_move_below_its_own_descendant(self):
+        assert would_create_cycle(self.parents, "root", "c") is True
+
+
+# ------------------------------------------------------------------ top-level circles
+class TestTopLevelCircles:
+    @staticmethod
+    def _ctx(level: str) -> Ctx:
+        return Ctx(user_id=uuid.uuid4(), org_id=uuid.uuid4(), level=level, name="T", email="t@example.org")
+
+    @pytest.mark.parametrize("level", ["member", "observer"])
+    @pytest.mark.parametrize("target", [None, ""])
+    async def test_only_administrators_may_place_a_circle_at_the_top_level(self, level, target):
+        with pytest.raises(HTTPException) as exc:
+            await validate_circle_move(None, self._ctx(level), uuid.uuid4(), target, enforce_authority=False)
+        assert exc.value.status_code == 403
+        assert exc.value.detail["code"] == "TOP_LEVEL_ADMIN_ONLY"
+
+    async def test_administrators_may_place_a_circle_at_the_top_level(self):
+        assert await validate_circle_move(None, self._ctx("org_admin"), uuid.uuid4(), None, enforce_authority=True) is None
 
 
 # ------------------------------------------------------------------ workflows

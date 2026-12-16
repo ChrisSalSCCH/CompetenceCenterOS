@@ -13,7 +13,7 @@ import { ModePill } from '@/components/kit'
 import { useSession } from '@/contexts/SessionContext'
 import { useAct, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
-import { descendantIds, effectiveMode } from '@/lib/structure'
+import { TOP_LEVEL, effectiveMode, moveTargets } from '@/lib/structure'
 import type { CircleNode, RoleNode, SubmitResult } from '@/lib/types'
 
 export function useSubmitFeedback() {
@@ -46,6 +46,15 @@ function PolicyHint({ circles, circleId }: Readonly<{ circles: CircleNode[]; cir
   )
 }
 
+function TopLevelHint() {
+  const { t } = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed bg-muted/50 p-3 text-xs">
+      {t('A top-level circle has no parent circle. Only administrators can create or change top-level circles; the change is applied immediately and recorded in the history.')}
+    </div>
+  )
+}
+
 interface CircleFormProps {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -56,6 +65,7 @@ interface CircleFormProps {
 
 export function CircleFormDialog({ open, onOpenChange, circles, circle, parentId }: Readonly<CircleFormProps>) {
   const { t } = useT()
+  const { isAdmin } = useSession()
   const act = useAct()
   const feedback = useSubmitFeedback()
   const [name, setName] = useState('')
@@ -73,27 +83,30 @@ export function CircleFormDialog({ open, onOpenChange, circles, circle, parentId
     setName(circle?.name ?? '')
     setPurpose(circle?.purpose ?? '')
     setDescription(circle?.description ?? '')
-    setParent(circle?.parent_id ?? parentId ?? '')
+    if (circle) setParent(circle.parent_id ?? TOP_LEVEL)
+    else setParent(parentId ?? (isAdmin ? TOP_LEVEL : ''))
     setMode(circle?.governance_mode ?? 'inherit')
     setAcc(toEditItems(circle?.accountabilities))
     setDom(toEditItems(circle?.domains))
     setPol(toEditItems(circle?.policies))
     setReason('')
-  }, [open, circle, parentId])
+  }, [open, circle, parentId, isAdmin])
 
-  const blocked = circle ? new Set([circle.id, ...descendantIds(circles, circle.id)]) : new Set<string>()
-  const parents = circles.filter((c) => !blocked.has(c.id))
-  const isRoot = circle ? circle.parent_id === null : false
+  const parents = circle ? moveTargets(circles, circle.id) : circles
+  // Only administrators may change where a top-level circle sits, so others cannot reparent it here.
+  const parentLocked = circle ? circle.parent_id === null && !isAdmin : false
+  const toTop = parent === TOP_LEVEL && (!circle || circle.parent_id !== null)
 
   const submit = async () => {
     if (!name.trim()) return toast.error(t('A name is required.'))
-    if (!circle && !parent) return toast.error(t('Choose a parent circle.'))
+    if (!parentLocked && !parent) return toast.error(t('Choose a parent circle.'))
     const body: Record<string, unknown> = {
       name: name.trim(), purpose, description,
       governance_mode: mode === 'inherit' ? null : mode,
       accountabilities: cleanItems(acc), domains: cleanItems(dom), policies: cleanItems(pol), reason,
     }
-    if (!isRoot && (!circle || parent !== circle.parent_id)) body.parent_id = parent
+    const currentParent = circle ? (circle.parent_id ?? TOP_LEVEL) : null
+    if (!parentLocked && parent !== currentParent) body.parent_id = parent === TOP_LEVEL ? null : parent
     const res = circle ? await act<SubmitResult>('patch', `/circles/${circle.id}`, body) : await act<SubmitResult>('post', '/circles', body)
     if (feedback(res)) onOpenChange(false)
   }
@@ -106,17 +119,20 @@ export function CircleFormDialog({ open, onOpenChange, circles, circle, parentId
           <DialogDescription>{t('A circle is a group of roles with a shared purpose. Circles can be nested without limit.')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          <PolicyHint circles={circles} circleId={circle?.id ?? parent} />
+          {toTop ? <TopLevelHint /> : <PolicyHint circles={circles} circleId={circle?.id ?? (parent === TOP_LEVEL ? '' : parent)} />}
           <div className="grid gap-1.5">
             <Label htmlFor="c-name">{t('Name')}</Label>
             <Input id="c-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
           </div>
-          {!isRoot && (
+          {!parentLocked && (
             <div className="grid gap-1.5">
               <Label>{t('Parent circle')}</Label>
               <Select value={parent} onValueChange={setParent}>
                 <SelectTrigger aria-label={t('Parent circle')}><SelectValue placeholder={t('Choose a parent circle.')} /></SelectTrigger>
-                <SelectContent>{parents.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                <SelectContent>
+                  {isAdmin && <SelectItem value={TOP_LEVEL}>{t('No parent circle (top level)')}</SelectItem>}
+                  {parents.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                </SelectContent>
               </Select>
             </div>
           )}
@@ -152,6 +168,74 @@ export function CircleFormDialog({ open, onOpenChange, circles, circle, parentId
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>{t('Cancel')}</Button>
           <Button onClick={submit}>{circle ? t('Save changes') : t('Create circle')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface MoveCircleProps {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  circles: CircleNode[]
+  circle?: CircleNode
+}
+
+/** Moves a circle (with all its subcircles and roles) below another circle, or to the top level. */
+export function MoveCircleDialog({ open, onOpenChange, circles, circle }: Readonly<MoveCircleProps>) {
+  const { t } = useT()
+  const { isAdmin } = useSession()
+  const act = useAct()
+  const feedback = useSubmitFeedback()
+  const [target, setTarget] = useState('')
+  const [reason, setReason] = useState('')
+
+  useEffect(() => {
+    if (open) {
+      setTarget('')
+      setReason('')
+    }
+  }, [open, circle?.id])
+
+  if (!circle) return null
+  const options = moveTargets(circles, circle.id).filter((c) => c.id !== circle.parent_id)
+  const canTop = isAdmin && circle.parent_id !== null
+  const toTop = target === TOP_LEVEL
+
+  const submit = async () => {
+    if (!target) return toast.error(t('Choose a new parent circle.'))
+    const res = await act<SubmitResult>('patch', `/circles/${circle.id}`, { parent_id: toTop ? null : target, reason })
+    if (feedback(res)) onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl">{t('Move circle')}: {circle.name}</DialogTitle>
+          <DialogDescription>{t('All subcircles and roles move with it. The governance workflow it inherits from its parent may change.')}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4">
+          {toTop ? <TopLevelHint /> : <PolicyHint circles={circles} circleId={circle.id} />}
+          <div className="grid gap-1.5">
+            <Label>{t('New parent circle')}</Label>
+            <Select value={target} onValueChange={setTarget}>
+              <SelectTrigger aria-label={t('New parent circle')}><SelectValue placeholder={t('Choose a new parent circle.')} /></SelectTrigger>
+              <SelectContent>
+                {canTop && <SelectItem value={TOP_LEVEL}>{t('No parent circle (top level)')}</SelectItem>}
+                {options.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {!canTop && options.length === 0 && <p className="text-xs text-muted-foreground">{t('There is no other circle this circle can be moved to.')}</p>}
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="m-reason">{t('Reason for the change')}</Label>
+            <Textarea id="m-reason" value={reason} maxLength={2000} rows={2} onChange={(e) => setReason(e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{t('Cancel')}</Button>
+          <Button onClick={submit}>{t('Move')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

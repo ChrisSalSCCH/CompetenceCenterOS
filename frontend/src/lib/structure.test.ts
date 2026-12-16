@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { descendantIds, effectiveMode, matchesFilter, pathTo } from '@/lib/structure'
+import { descendantIds, effectiveMode, matchesFilter, moveTargets, pathTo, topLevelCircles } from '@/lib/structure'
 import type { CircleNode } from '@/lib/types'
 
 const base = { purpose: '', description: '', accountabilities: [], domains: [], policies: [] }
@@ -13,6 +13,17 @@ const circles: CircleNode[] = [
 describe('structure helpers', () => {
   it('collects all descendants of a circle', () => {
     expect([...descendantIds(circles, 'a')].sort()).toEqual(['b', 'c'])
+  })
+
+  it('offers every circle except itself and its subcircles as a move target', () => {
+    expect(moveTargets(circles, 'a').map((c) => c.id)).toEqual(['root'])
+    expect(moveTargets(circles, 'root')).toEqual([])
+    expect(moveTargets(circles, 'c').map((c) => c.id)).toEqual(['root', 'a', 'b'])
+  })
+
+  it('finds all top-level circles', () => {
+    const extra = [...circles, { ...circles[0], id: 'other', name: 'Other' }]
+    expect(topLevelCircles(extra).map((c) => c.id)).toEqual(['root', 'other'])
   })
 
   it('builds the path from the root', () => {
