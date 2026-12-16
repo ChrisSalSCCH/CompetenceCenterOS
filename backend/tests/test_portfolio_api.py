@@ -6,6 +6,7 @@ Runs only with a real database. Every write is undone by the test itself (soft-d
 from __future__ import annotations
 
 import os
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -84,14 +85,16 @@ def test_portfolio_catalog_and_crm_rules():
             assert dup.status_code == 409 and _code(dup) == "CATALOG_DUPLICATE"
             alias_dup = client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": "Postgres"})
             assert alias_dup.status_code == 409, "an alias counts as an existing name"
-            a = client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": "Zeta Test Tool"}).json()["id"]
-            b = client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": "Zeta Tool"}).json()["id"]
-            assert client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": "Zeta-Tool"}).status_code == 409
+            tag = uuid.uuid4().hex[:6]  # unique names: an earlier aborted run must not make this one fail
+            merged_name = f"Zeta Test Tool {tag}"
+            a = client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": merged_name}).json()["id"]
+            b = client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": f"Zeta Tool {tag}"}).json()["id"]
+            assert client.post("/api/catalog", headers=admin, json={"kind": "technology", "name": f"Zeta-Tool {tag}"}).status_code == 409
             assert client.post(f"/api/catalog/{a}/merge", headers=member, json={"target_id": b}).status_code == 403
             assert client.post(f"/api/catalog/{a}/merge", headers=admin, json={"target_id": b}).status_code == 200
             merged = next(e for e in client.get("/api/catalog", headers=admin, params={"kind": "technology"}).json() if e["id"] == b)
-            assert any(al["alias"] == "Zeta Test Tool" for al in merged["aliases"]), "merged name stays findable as alias"
-            suggest = client.get("/api/catalog/suggest", headers=admin, params={"kind": "technology", "text": "Zeta Test"}).json()
+            assert any(al["alias"] == merged_name for al in merged["aliases"]), "merged name stays findable as alias"
+            suggest = client.get("/api/catalog/suggest", headers=admin, params={"kind": "technology", "text": f"Zeta Test Tool {tag}"}).json()
             assert [s["id"] for s in suggest] == [b]
             assert client.delete(f"/api/catalog/{b}", headers=admin).status_code == 200
 

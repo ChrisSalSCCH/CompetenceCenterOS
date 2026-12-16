@@ -1,0 +1,215 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { Check, Minus, Plus, X } from 'lucide-react'
+import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { EntityCard } from '@/components/meetings/EntityCard'
+import { RefsPanel } from '@/components/meetings/RefsPanel'
+import type { OutcomePreset } from '@/components/meetings/OutcomeDialog'
+import { TensionConvertDialog, type ConvertTarget } from '@/components/TensionConvert'
+import { EmptyState, LoadingBlock, Pill } from '@/components/kit'
+import { fmtDate, useAct, useGet } from '@/lib/hooks'
+import { useT } from '@/lib/i18n'
+import { num } from '@/lib/meetings'
+import type { AgendaItem, ChecklistRow, EntityCardData, MeetingFull, ReviewData } from '@/lib/meetings-types'
+
+const PROJECT_STATUSES = ['planned', 'active', 'on_hold', 'done', 'cancelled']
+
+export function NotesField({ item, readOnly }: Readonly<{ item: AgendaItem; readOnly: boolean }>) {
+  const { t } = useT()
+  const act = useAct()
+  const [notes, setNotes] = useState(item.notes)
+  const [outcome, setOutcome] = useState(item.outcome)
+  useEffect(() => { setNotes(item.notes); setOutcome(item.outcome) }, [item.id, item.notes, item.outcome])
+  const save = () => {
+    if (notes !== item.notes || outcome !== item.outcome) act('patch', `/agenda/${item.id}`, { notes, outcome })
+  }
+  return (
+    <div className="grid gap-3">
+      <Textarea rows={4} value={notes} readOnly={readOnly} onChange={(e) => setNotes(e.target.value)} onBlur={save} placeholder={t('Notes')} aria-label={t('Notes')} />
+      <Textarea rows={2} value={outcome} readOnly={readOnly} onChange={(e) => setOutcome(e.target.value)} onBlur={save} placeholder={t('Outcome')} aria-label={t('Outcome')} />
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ checklist
+
+const STATUS_MARK: Record<string, string> = { done: '✓', not_done: '✕', not_relevant: '–' }
+const STATUS_STYLE: Record<string, string> = { done: 'bg-[hsl(var(--forest)/0.18)]', not_done: 'bg-[hsl(var(--ochre)/0.25)]', not_relevant: 'bg-muted' }
+
+export function ChecklistPanel({ meeting, readOnly }: Readonly<{ meeting: MeetingFull; readOnly: boolean }>) {
+  const { t } = useT()
+  const act = useAct()
+  const { data, isLoading } = useGet<ChecklistRow[]>(`/meetings/${meeting.id}/checklist`)
+  const [text, setText] = useState('')
+  if (isLoading) return <LoadingBlock rows={3} />
+  const set = (id: string, status: string, comment?: string | null) => act('put', `/meetings/${meeting.id}/checklist/${id}`, { status, comment })
+  const add = async () => {
+    const res = await act('post', `/circles/${meeting.circle_id}/checklist`, { text: text.trim(), frequency: 'weekly' })
+    if (res) setText('')
+  }
+  return (
+    <div className="grid gap-3">
+      {(data ?? []).length === 0 && <EmptyState title={t('No recurring checklist items')} hint={t('Add the items this circle checks every meeting.')} />}
+      <ul className="grid gap-2">
+        {(data ?? []).map((i) => (
+          <li key={i.id} className={`rounded-lg border p-3 ${i.due ? '' : 'opacity-60'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">{i.text}{i.role_name && <span className="ml-2 text-xs text-muted-foreground">{i.role_name}</span>}{!i.due && <Pill className="ml-2">{t('not due')}</Pill>}</span>
+              {!readOnly && (
+                <span className="flex gap-1">
+                  <Button size="sm" variant={i.result?.status === 'done' ? 'default' : 'outline'} onClick={() => set(i.id, 'done', i.result?.comment)}><Check className="mr-1 h-4 w-4" />{t('Done')}</Button>
+                  <Button size="sm" variant={i.result?.status === 'not_done' ? 'default' : 'outline'} onClick={() => set(i.id, 'not_done', i.result?.comment)}><X className="mr-1 h-4 w-4" />{t('Not done')}</Button>
+                  <Button size="sm" variant={i.result?.status === 'not_relevant' ? 'default' : 'outline'} onClick={() => set(i.id, 'not_relevant', i.result?.comment)}><Minus className="mr-1 h-4 w-4" />{t('Not relevant')}</Button>
+                </span>
+              )}
+            </div>
+            {i.result && !readOnly && <Input className="mt-2" defaultValue={i.result.comment ?? ''} maxLength={1000} placeholder={t('Comment')} aria-label={t('Comment')} onBlur={(e) => { if (e.target.value !== (i.result?.comment ?? '')) set(i.id, i.result?.status ?? 'done', e.target.value) }} />}
+            {i.result && readOnly && <p className="mt-1 text-xs">{t(i.result.status)}{i.result.comment ? `: ${i.result.comment}` : ''}</p>}
+            {i.history.length > 0 && (
+              <div className="mt-2 flex items-center gap-1 text-xs text-muted-foreground" aria-label={t('History')}>
+                {t('History')}:
+                {i.history.map((h) => <span key={h.at} className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[h.status] ?? ''}`} title={`${fmtDate(h.at)}${h.comment ? `: ${h.comment}` : ''}`}>{STATUS_MARK[h.status] ?? '–'}</span>)}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!readOnly && (
+        <div className="flex gap-2 border-t pt-3">
+          <Input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder={t('New recurring item')} aria-label={t('New recurring item')} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim().length > 1) add() }} />
+          <Button variant="outline" onClick={add} disabled={text.trim().length < 2}><Plus className="mr-1 h-4 w-4" />{t('Add')}</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// --------------------------------------------------------------------- review
+
+function Sparkline({ card }: Readonly<{ card: EntityCardData }>) {
+  const raw = card.summary.series
+  const series = Array.isArray(raw) ? (raw as { value: string | number }[]).map((p) => ({ v: Number(p.value) })) : []
+  if (series.length < 2) return null
+  return (
+    <div className="h-14" aria-hidden>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={series}><YAxis hide domain={['auto', 'auto']} /><Line type="monotone" dataKey="v" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+interface ReviewProps {
+  meeting: MeetingFull
+  kind: 'metrics' | 'projects' | 'risks' | 'opportunities' | 'objectives' | 'finance'
+  readOnly: boolean
+  onOutcome: (p: OutcomePreset) => void
+}
+
+export function ReviewPanel({ meeting, kind, readOnly, onOutcome }: Readonly<ReviewProps>) {
+  const { t, lang } = useT()
+  const act = useAct()
+  const { data, isLoading } = useGet<ReviewData>(`/meetings/${meeting.id}/review/${kind}`)
+  if (isLoading) return <LoadingBlock rows={3} />
+  const cards = data?.cards ?? []
+  if (cards.length === 0) return <EmptyState title={t('Nothing to review here')} />
+  const setStatus = (c: EntityCardData, status: string) => act('post', `/meetings/${meeting.id}/outcomes`, { outcome_type: 'project_update', title: `${c.title}: ${status}`, project_id: c.entity_id, project_status: status })
+  return (
+    <div className="grid gap-3">
+      {data && <p className="text-xs text-muted-foreground">{t('Changes since')} {fmtDate(data.since, lang)}</p>}
+      <ul className="grid gap-3 md:grid-cols-2">
+        {cards.map((c) => (
+          <li key={c.entity_id} className="grid gap-2">
+            <EntityCard card={c} />
+            {c.entity_type === 'metric' && <Sparkline card={c} />}
+            {c.entity_type === 'project' && typeof c.summary.changes === 'object' && (
+              <p className="text-xs text-muted-foreground">{t('Since the last meeting')}: {num(c.summary.changes as Record<string, unknown>, 'tasks_done') ?? 0} {t('tasks done')}, {num(c.summary.changes as Record<string, unknown>, 'tasks_new') ?? 0} {t('new tasks')}, {num(c.summary.changes as Record<string, unknown>, 'risks_new') ?? 0} {t('new risks')}</p>
+            )}
+            {!readOnly && c.entity_type === 'metric' && <Button size="sm" variant="outline" className="w-fit" onClick={() => onOutcome({ type: 'metric_value', metricId: c.entity_id, title: c.title })}>{t('Report a new value')}</Button>}
+            {!readOnly && c.entity_type === 'project' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={c.status} onValueChange={(v) => setStatus(c, v)}>
+                  <SelectTrigger className="h-8 w-36 text-xs" aria-label={t('Status')}><SelectValue /></SelectTrigger>
+                  <SelectContent>{PROJECT_STATUSES.map((s) => <SelectItem key={s} value={s}>{t(s)}</SelectItem>)}</SelectContent>
+                </Select>
+                <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'task', projectId: c.entity_id })}>{t('Task')}</Button>
+                <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'risk', projectId: c.entity_id })}>{t('Risk')}</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// -------------------------------------------------------------------- tensions
+
+export function TensionPanel({ meeting, item, readOnly }: Readonly<{ meeting: MeetingFull; item: AgendaItem | undefined; readOnly: boolean }>) {
+  const { t } = useT()
+  const act = useAct()
+  const [convert, setConvert] = useState<ConvertTarget | null>(null)
+  const [note, setNote] = useState('')
+  if (!item?.tension_id) {
+    return (
+      <div className="grid gap-2">
+        <p className="text-muted-foreground">{t('Process the circle\'s tensions one by one. Add tensions to the agenda before or during the meeting.')}</p>
+        {!readOnly && meeting.open_tensions.length > 0 && (
+          <div className="flex flex-wrap gap-2">{meeting.open_tensions.map((x) => <Button key={x.id} size="sm" variant="secondary" onClick={() => act('post', `/meetings/${meeting.id}/agenda`, { title: x.title, kind: 'tension', tension_id: x.id, phase_key: 'triage' })}><Plus className="mr-1 h-3.5 w-3.5" />{x.title}</Button>)}</div>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="grid gap-3">
+      <div className="rounded-lg border p-4">
+        <p className="text-sm text-muted-foreground">{item.tension_creator}{item.tension_priority && <Pill tone="ochre" className="ml-2">{t(item.tension_priority)}</Pill>}</p>
+        <p className="mt-1">{item.tension_description || t('No description.')}</p>
+      </div>
+      {!readOnly && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {(['task', 'project', 'proposal', 'decision', 'resolution'] as ConvertTarget[]).map((tg) => <Button key={tg} size="sm" variant="outline" onClick={() => setConvert(tg)}>{t(`Create ${tg}`)}</Button>)}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Input className="min-w-48 flex-1" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={t('How was the tension resolved?')} aria-label={t('Resolution note')} />
+            <Button variant="outline" onClick={() => act('post', `/meetings/${meeting.id}/agenda/${item.id}/resolve-tension`, { status: 'resolved', note })}>{t('Mark resolved')}</Button>
+            <Button variant="ghost" onClick={() => act('post', `/meetings/${meeting.id}/agenda/${item.id}/resolve-tension`, { status: 'dropped', note })}>{t('Drop')}</Button>
+          </div>
+        </>
+      )}
+      <TensionConvertDialog tension={convert && item.tension_id ? { id: item.tension_id, title: item.title, description: item.tension_description ?? '', circle_id: meeting.circle_id } : null} target={convert ?? 'task'} onClose={() => setConvert(null)} meetingId={meeting.id} />
+    </div>
+  )
+}
+
+// ------------------------------------------------------------ free items etc.
+
+export function GenericPanel({ meeting, item, readOnly }: Readonly<{ meeting: MeetingFull; item: AgendaItem | undefined; readOnly: boolean }>) {
+  const { t } = useT()
+  if (!item) return <p className="text-muted-foreground">{t('Add an agenda item to start.')}</p>
+  return (
+    <div className="grid gap-4">
+      {item.description && <p className="whitespace-pre-line">{item.description}</p>}
+      {item.desired_outcome && <p className="text-sm text-muted-foreground">{t('Desired outcome')}: {item.desired_outcome}</p>}
+      <RefsPanel meetingId={meeting.id} agendaItemId={item.id} circleId={meeting.circle_id} readOnly={readOnly} />
+      <NotesField item={item} readOnly={readOnly} />
+    </div>
+  )
+}
+
+export function ElectionPanel({ item }: Readonly<{ item: AgendaItem }>) {
+  const { t } = useT()
+  const { data } = useGet<EntityCardData>(item.election_id ? `/meetings/entities/election/${item.election_id}` : null)
+  return (
+    <div className="grid gap-3">
+      {data && <EntityCard card={data} />}
+      <p className="text-sm text-muted-foreground">{t('Nominate, propose and confirm in the election itself. The result is recorded in this meeting.')}</p>
+      {item.election_id && <Link className="w-fit text-sm text-primary hover:underline" to={`/organization/elections/${item.election_id}`}>{t('Open the election')}</Link>}
+    </div>
+  )
+}

@@ -23,7 +23,9 @@ Das bestehende Meeting-Modul (Termin, Teilnehmer, Agenda, Entscheidungen, Aufgab
 
 **Echtzeit:** Es gibt keinen WebSocket-Mechanismus. Die Synchronisation läuft über einen serverseitigen Revisionszähler je Meeting und kurzes Polling (ca. 2 s). Das trägt Verbindungsabbrüche (Wiederaufnahme holt den aktuellen Stand) und braucht keine neue Infrastruktur.
 
-**Outlook/Microsoft 365:** Eine Graph-Anbindung braucht Mandanten-Zugangsdaten und ist nicht vorhanden. Umgesetzt werden: stabile iCalendar-Einladungen (RFC 5545 mit fester UID, SEQUENCE, RRULE, Teams-Link, Workspace-Link), Ausgangskorb mit Konflikterkennung und Duplikatschutz. Ein Connector kann den Korb später abarbeiten.
+**Outlook/Microsoft 365:** Eine Graph-Anbindung braucht Mandanten-Zugangsdaten und ist nicht vorhanden. Umgesetzt wurden: stabile iCalendar-Einträge je Meeting und ein Serien-Feed (RFC 5545 mit fester UID, wachsender SEQUENCE, Teams-Link, Workspace-Link), der Ausgangskorb `meeting_calendar_outbox` und Terminkonflikt-Erkennung. Die Wiederholungsregel (RRULE) erzeugt die Instanzen im System; der Feed enthält jede Instanz einzeln, damit Sommerzeit-Wechsel nicht zu Abweichungen in Kalendern führen. Ein Connector kann den Korb später abarbeiten.
+
+**Umsetzungsstand:** Siehe `docs/meetings.md`. Abweichend vom Entwurf gibt es `circle_checklist_items` statt zweier Checklisten-Tabellen und keine eigene Tabelle `meeting_calendar_links`-Synchronisation (die Tabelle ist angelegt, wird erst von einem Connector gefüllt).
 
 **Audio/Transkription:** Wird nicht umgesetzt; die KI arbeitet nur mit vorhandenen Notizen.
 

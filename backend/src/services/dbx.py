@@ -28,7 +28,10 @@ def _decode_json(row: Row) -> Row:
     return row
 
 
-JSON_COLUMNS = ("changes", "people", "before_state", "after_state", "notification_prefs", "data", "snapshot")
+JSON_COLUMNS = (
+    "changes", "people", "before_state", "after_state", "notification_prefs", "data", "snapshot", "phases", "phases_snapshot", "payload", "content",
+    "participant_rules", "default_agenda", "roles", "decision_rules", "documentation", "context", "recurring_refs",
+)
 
 
 async def q(db: AsyncSession, sql: str, **params: Any) -> list[Row]:

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBlock, LoadingBlock, PageHeader, Pill, StatusPill } from '@/components/kit'
+import { MeetingBacklinks } from '@/components/meetings/MeetingBacklinks'
 import { OverviewTab } from '@/components/project/OverviewTab'
 import { KnowledgeTab } from '@/components/project/KnowledgeTab'
 import { TechTab } from '@/components/project/TechTab'
@@ -75,7 +76,7 @@ export default function ProjectDetail() {
           <TabsTrigger value="communication">{t('Communication & References')}</TabsTrigger>
           <TabsTrigger value="history">{t('History')}</TabsTrigger>
         </TabsList>
-        <TabsContent value="overview"><OverviewTab p={p} /></TabsContent>
+        <TabsContent value="overview"><OverviewTab p={p} /><div className="mt-4"><MeetingBacklinks entityType="project" entityId={p.id} /></div></TabsContent>
         <TabsContent value="knowledge"><KnowledgeTab p={p} /></TabsContent>
         <TabsContent value="tech"><TechTab p={p} /></TabsContent>
         <TabsContent value="team"><TeamTab p={p} /></TabsContent>

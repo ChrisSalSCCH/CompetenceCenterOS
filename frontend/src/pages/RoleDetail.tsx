@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Avatar, EmptyState, ErrorBlock, ItemList, LoadingBlock, ModePill, PageHeader, Pill, PriorityPill, Section, StatusPill } from '@/components/kit'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { MeetingBacklinks } from '@/components/meetings/MeetingBacklinks'
 import { RoleScopesSection } from '@/components/crm/RoleScopesSection'
 import { HistoryTimeline } from '@/components/HistoryTimeline'
 import { RoleFormDialog, useSubmitFeedback } from '@/components/StructureForms'
@@ -279,6 +280,8 @@ export default function RoleDetail() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <div className="mt-4"><MeetingBacklinks entityType="role" entityId={data.id} /></div>
 
       <Dialog open={docOpen} onOpenChange={setDocOpen}>
         <DialogContent>

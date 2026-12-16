@@ -368,6 +368,12 @@ async def decide(proposal_id: UUID, body: DecisionBody, ctx: CtxDep, db: DbDep) 
     require_write(ctx)
     p = await _proposal(db, ctx, proposal_id)
     await require_govern(db, ctx, p["circle_id"])
+    return await decide_core(db, ctx, p, body)
+
+
+async def decide_core(db, ctx, p: dict, body: DecisionBody) -> dict:
+    """Accept or reject a proposal once the caller's authority is established (also used by the governance meeting)."""
+    proposal_id = p["id"]
     if p["status"] in FINAL_STATUSES or p["status"] == "draft":
         raise err(409, "NOT_DECIDABLE", "This proposal cannot be decided in its current state.")
     if body.outcome == "accepted":

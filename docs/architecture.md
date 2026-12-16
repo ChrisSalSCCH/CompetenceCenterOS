@@ -18,6 +18,7 @@ Die gewünschte Kombination Angular, .NET und PrimeNG ist in dieser Umgebung nic
 - `services/governance.py` – Governance-Engine: Änderungsoperationen, Workflow-Regeln, Snapshots.
 - `services/standard_roles.py` – Standardrollen (Circle Lead, Circle Representative, Facilitator, Secretary): Vorlagen, Anlage, Altbestand, Besetzung, Berechtigungen, abgeleitete Mitgliedschaft (siehe `standard-roles.md`).
 - `services/orgdata.py` – Lesemodelle der Struktur (aktuell und zu einem Stichtag).
+- `services/meeting_*.py`, `routes/meeting_*.py` – Meeting-Arbeitsbereich: Entitäts-Registry mit Berechtigungsprüfung, Templates/Serien/iCalendar, Live-Steuerung, Governance-Ablauf, Retrospective, Protokoll, Assistenten (siehe `meetings.md`).
 - `services/search.py`, `services/analysis.py` – deterministische Suche, Überschneidungserkennung.
 - `services/assistant.py`, `services/llm.py`, `services/secrets.py` – Circle Intelligence und anbieterunabhängige LLM-Schicht.
 - `services/seed.py` – Demonstrationsorganisation (nur bei leerer Datenbank; per Admin zurücksetzbar).

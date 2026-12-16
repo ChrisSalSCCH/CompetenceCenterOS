@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Avatar, EmptyState, ErrorBlock, LoadingBlock, PageHeader, Pill, Section } from '@/components/kit'
+import { MeetingBacklinks } from '@/components/meetings/MeetingBacklinks'
 import { BidPanel } from '@/components/sales/BidPanel'
 import { ConvertDialog } from '@/components/sales/ConvertDialog'
 import { OppActivities } from '@/components/sales/OppActivities'
@@ -231,6 +232,7 @@ export default function OpportunityDetail() {
         <TabsContent value="history"><History id={o.id} /></TabsContent>
       </Tabs>
 
+      <div className="mt-4"><MeetingBacklinks entityType="opportunity" entityId={o.id} /></div>
       <OpportunityFormDialog opp={o} open={editing} onOpenChange={setEditing} />
       <OppLinksDialog opp={o} open={linking} onOpenChange={setLinking} />
       <ConvertDialog opp={o} open={converting} onOpenChange={setConverting} />

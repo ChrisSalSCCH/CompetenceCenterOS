@@ -1,3 +1,4 @@
+import { MeetingBacklinks } from '@/components/meetings/MeetingBacklinks'
 import { useState } from 'react'
 import { LineChart, Line, ResponsiveContainer, YAxis } from 'recharts'
 import { CornerDownRight, Plus, Target } from 'lucide-react'
@@ -57,6 +58,7 @@ function ObjectiveNode({ o, all, depth, editable, onAddKr }: Readonly<{ o: Objec
           <div className="w-40"><ProgressBar value={o.progress} /></div>
         </div>
         <ul className="mt-2 divide-y">{o.key_results.map((kr) => <KrRow key={kr.id} kr={kr} editable={editable} />)}</ul>
+        <MeetingBacklinks entityType="objective" entityId={o.id} compact />
         {editable && <Button size="sm" variant="ghost" className="mt-2" onClick={() => onAddKr(o.id)}><Plus className="mr-1 h-4 w-4" />{t('Key result')}</Button>}
       </div>
       {children.map((c) => <ObjectiveNode key={c.id} o={c} all={all} depth={depth + 1} editable={editable} onAddKr={onAddKr} />)}
@@ -83,6 +85,7 @@ function MetricCard({ m, editable }: Readonly<{ m: Metric; editable: boolean }>)
         </div>
       </div>
       <div className="mt-2"><ProgressBar value={m.progress} tone={good ? 'forest' : 'ochre'} /></div>
+      <MeetingBacklinks entityType="metric" entityId={m.id} compact />
       {editable && (
         <div className="mt-3 flex gap-2">
           <Input className="h-8" type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={t('New value')} aria-label={`${t('New value')}: ${m.name}`} />

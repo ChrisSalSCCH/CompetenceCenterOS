@@ -373,6 +373,8 @@ async def create_task(body: TaskCreate, ctx: CtxDep, db: DbDep) -> dict:
     await x(db, "INSERT INTO task_activity (organization_id, task_id, actor_id, action, detail) VALUES (:o, :t, :u, 'created', :d)", o=ctx.org_id, t=row["id"], u=ctx.user_id, d=body.title)
     if body.assignee_id:
         await notify(db, ctx.org_id, [body.assignee_id], "task", f"New task: {body.title}", "", f"/work?task={row['id']}", exclude=ctx.user_id)
+    if body.meeting_id:
+        await x(db, "UPDATE meetings SET live_rev = live_rev + 1 WHERE id = :m AND organization_id = :o", m=body.meeting_id, o=ctx.org_id)  # connected meeting screens refresh
     await db.commit()
     return {"id": row["id"]}
 

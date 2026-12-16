@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, CalendarDays, Plus, Sparkles } from 'lucide-
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Pill, PriorityPill, Section, Stat, StatusPill } from '@/components/kit'
+import { MeetingAttention } from '@/components/meetings/MeetingAttention'
 import { TensionDialog } from '@/components/TensionDialog'
 import { useSession } from '@/contexts/SessionContext'
 import { fmtDate, fmtDateTime, useAct, useGet } from '@/lib/hooks'
@@ -160,6 +161,8 @@ export default function Dashboard() {
                 </ul>
               )}
             </Section>
+
+            <MeetingAttention index={6} />
 
             <Section title={t('My open tensions')} index={6} action={!isObserver ? <Button size="sm" variant="outline" onClick={() => setTensionOpen(true)}><Plus className="mr-1 h-4 w-4" />{t('Capture')}</Button> : undefined}>
               {data.tensions.length === 0 ? <EmptyState title={t('No open tensions')} hint={t('Noticing a gap? Capture it - it takes ten seconds.')} /> : (
