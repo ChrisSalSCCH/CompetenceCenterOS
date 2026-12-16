@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { Check, Minus, Plus, X } from 'lucide-react'
+import { Camera, Check, Minus, Plus, Trash2, X } from 'lucide-react'
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { EntityCard } from '@/components/meetings/EntityCard'
+import { EntityPicker } from '@/components/meetings/EntityPicker'
 import { RefsPanel } from '@/components/meetings/RefsPanel'
 import type { OutcomePreset } from '@/components/meetings/OutcomeDialog'
 import { TensionConvertDialog, type ConvertTarget } from '@/components/TensionConvert'
@@ -14,7 +15,7 @@ import { EmptyState, LoadingBlock, Pill } from '@/components/kit'
 import { fmtDate, useAct, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { num } from '@/lib/meetings'
-import type { AgendaItem, ChecklistRow, EntityCardData, MeetingFull, ReviewData } from '@/lib/meetings-types'
+import type { AgendaItem, ChecklistRow, EntityCardData, EntityHit, EntityType, MeetingFull, MeetingRef, ReviewData } from '@/lib/meetings-types'
 
 const PROJECT_STATUSES = ['planned', 'active', 'on_hold', 'done', 'cancelled']
 
@@ -110,39 +111,84 @@ interface ReviewProps {
   onOutcome: (p: OutcomePreset) => void
 }
 
+const REVIEW_ENTITY: Record<ReviewProps['kind'], EntityType> = {
+  metrics: 'metric', projects: 'project', risks: 'risk', opportunities: 'opportunity', objectives: 'objective', finance: 'finance',
+}
+
+interface ReviewCardProps {
+  meetingId: string
+  card: EntityCardData
+  readOnly: boolean
+  onOutcome: (p: OutcomePreset) => void
+  extra?: { refId: string; frozen: boolean; snapshotAt: string | null }
+}
+
+function ReviewCard({ meetingId, card: c, readOnly, onOutcome, extra }: Readonly<ReviewCardProps>) {
+  const { t, lang } = useT()
+  const act = useAct()
+  const setStatus = (status: string) => act('post', `/meetings/${meetingId}/outcomes`, { outcome_type: 'project_update', title: `${c.title}: ${status}`, project_id: c.entity_id, project_status: status })
+  const changes = typeof c.summary.changes === 'object' ? (c.summary.changes as Record<string, unknown>) : null
+  return (
+    <li className="grid gap-2">
+      <EntityCard card={c} />
+      {c.entity_type === 'metric' && <Sparkline card={c} />}
+      {c.entity_type === 'project' && changes && (
+        <p className="text-xs text-muted-foreground">{t('Since the last meeting')}: {num(changes, 'tasks_done') ?? 0} {t('tasks done')}, {num(changes, 'tasks_new') ?? 0} {t('new tasks')}, {num(changes, 'risks_new') ?? 0} {t('new risks')}</p>
+      )}
+      {extra && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Pill tone={extra.frozen ? 'ochre' : 'primary'}>{extra.frozen ? `${t('Snapshot')} ${fmtDate(extra.snapshotAt, lang)}` : t('Added to this meeting')}</Pill>
+          {!readOnly && !extra.frozen && <Button size="sm" variant="ghost" className="h-7" onClick={() => act('post', `/meetings/refs/${extra.refId}/snapshot`)}><Camera className="mr-1 h-3.5 w-3.5" />{t('Freeze snapshot')}</Button>}
+          {!readOnly && <Button size="sm" variant="ghost" className="h-7" aria-label={t('Remove')} onClick={() => act('delete', `/meetings/refs/${extra.refId}`)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+        </div>
+      )}
+      {!readOnly && c.entity_type === 'metric' && <Button size="sm" variant="outline" className="w-fit" onClick={() => onOutcome({ type: 'metric_value', metricId: c.entity_id, title: c.title })}>{t('Report a new value')}</Button>}
+      {!readOnly && c.entity_type === 'project' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={c.status} onValueChange={setStatus}>
+            <SelectTrigger className="h-8 w-36 text-xs" aria-label={t('Status')}><SelectValue /></SelectTrigger>
+            <SelectContent>{PROJECT_STATUSES.map((s) => <SelectItem key={s} value={s}>{t(s)}</SelectItem>)}</SelectContent>
+          </Select>
+          <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'task', projectId: c.entity_id })}>{t('Task')}</Button>
+          <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'risk', projectId: c.entity_id })}>{t('Risk')}</Button>
+        </div>
+      )}
+    </li>
+  )
+}
+
 export function ReviewPanel({ meeting, kind, readOnly, onOutcome }: Readonly<ReviewProps>) {
   const { t, lang } = useT()
   const act = useAct()
+  const entityType = REVIEW_ENTITY[kind]
   const { data, isLoading } = useGet<ReviewData>(`/meetings/${meeting.id}/review/${kind}`)
+  const { data: refs } = useGet<MeetingRef[]>(`/meetings/${meeting.id}/refs`)
   if (isLoading) return <LoadingBlock rows={3} />
   const cards = data?.cards ?? []
-  if (cards.length === 0) return <EmptyState title={t('Nothing to review here')} />
-  const setStatus = (c: EntityCardData, status: string) => act('post', `/meetings/${meeting.id}/outcomes`, { outcome_type: 'project_update', title: `${c.title}: ${status}`, project_id: c.entity_id, project_status: status })
+  const own = new Set(cards.map((c) => c.entity_id))
+  // Entities of the same type that were added to this meeting (also from other circles), shown next to the circle's own ones.
+  const extras = (refs ?? [])
+    .filter((r) => r.entity_type === entityType && !r.hidden && !own.has(r.entity_id))
+    .map((r) => {
+      const frozen = r.mode === 'snapshot' && !!r.snapshot
+      return { ref: r, card: frozen ? r.snapshot : r.live, frozen }
+    })
+    .filter((x): x is { ref: MeetingRef; card: EntityCardData; frozen: boolean } => x.card !== null)
+  const add = (hit: EntityHit) => act('post', `/meetings/${meeting.id}/refs`, { entity_type: hit.entity_type, entity_id: hit.entity_id })
   return (
     <div className="grid gap-3">
       {data && <p className="text-xs text-muted-foreground">{t('Changes since')} {fmtDate(data.since, lang)}</p>}
+      {cards.length === 0 && extras.length === 0 && <EmptyState title={t('Nothing to review here')} />}
       <ul className="grid gap-3 md:grid-cols-2">
-        {cards.map((c) => (
-          <li key={c.entity_id} className="grid gap-2">
-            <EntityCard card={c} />
-            {c.entity_type === 'metric' && <Sparkline card={c} />}
-            {c.entity_type === 'project' && typeof c.summary.changes === 'object' && (
-              <p className="text-xs text-muted-foreground">{t('Since the last meeting')}: {num(c.summary.changes as Record<string, unknown>, 'tasks_done') ?? 0} {t('tasks done')}, {num(c.summary.changes as Record<string, unknown>, 'tasks_new') ?? 0} {t('new tasks')}, {num(c.summary.changes as Record<string, unknown>, 'risks_new') ?? 0} {t('new risks')}</p>
-            )}
-            {!readOnly && c.entity_type === 'metric' && <Button size="sm" variant="outline" className="w-fit" onClick={() => onOutcome({ type: 'metric_value', metricId: c.entity_id, title: c.title })}>{t('Report a new value')}</Button>}
-            {!readOnly && c.entity_type === 'project' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Select value={c.status} onValueChange={(v) => setStatus(c, v)}>
-                  <SelectTrigger className="h-8 w-36 text-xs" aria-label={t('Status')}><SelectValue /></SelectTrigger>
-                  <SelectContent>{PROJECT_STATUSES.map((s) => <SelectItem key={s} value={s}>{t(s)}</SelectItem>)}</SelectContent>
-                </Select>
-                <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'task', projectId: c.entity_id })}>{t('Task')}</Button>
-                <Button size="sm" variant="outline" onClick={() => onOutcome({ type: 'risk', projectId: c.entity_id })}>{t('Risk')}</Button>
-              </div>
-            )}
-          </li>
-        ))}
+        {cards.map((c) => <ReviewCard key={c.entity_id} meetingId={meeting.id} card={c} readOnly={readOnly} onOutcome={onOutcome} />)}
+        {extras.map((x) => <ReviewCard key={x.ref.id} meetingId={meeting.id} card={x.card} readOnly={readOnly} onOutcome={onOutcome} extra={{ refId: x.ref.id, frozen: x.frozen, snapshotAt: x.ref.snapshot_at }} />)}
       </ul>
+      {!readOnly && meeting.can_run && (
+        <div className="grid gap-1 border-t pt-3">
+          <p className="text-xs font-medium text-muted-foreground">{t('Add existing entry to this review')}</p>
+          <EntityPicker types={[entityType]} onPick={add} placeholder={t('Search by name to add an existing entry ...')} />
+        </div>
+      )}
     </div>
   )
 }

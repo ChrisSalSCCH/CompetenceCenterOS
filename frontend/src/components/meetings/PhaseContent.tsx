@@ -1,6 +1,7 @@
 import { AgendaEditor } from '@/components/meetings/AgendaEditor'
 import { ChecklistPanel, ElectionPanel, GenericPanel, ReviewPanel, TensionPanel } from '@/components/meetings/LivePanels'
 import { GovernancePanel } from '@/components/meetings/GovernancePanel'
+import { RefsPanel } from '@/components/meetings/RefsPanel'
 import { RetroBoard } from '@/components/meetings/RetroBoard'
 import type { OutcomePreset } from '@/components/meetings/OutcomeDialog'
 import { useT } from '@/lib/i18n'
@@ -10,6 +11,16 @@ interface Props {
   meeting: MeetingFull
   readOnly: boolean
   onOutcome: (p: OutcomePreset) => void
+}
+
+function Attached({ meeting, itemId, readOnly }: Readonly<{ meeting: MeetingFull; itemId: string; readOnly: boolean }>) {
+  const { t } = useT()
+  return (
+    <section className="grid gap-2 border-t pt-4" aria-label={t('Supporting data')}>
+      <h3 className="font-mono-label text-muted-foreground">{t('Supporting data')}</h3>
+      <RefsPanel meetingId={meeting.id} agendaItemId={itemId} circleId={undefined} readOnly={readOnly || !meeting.can_run} />
+    </section>
+  )
 }
 
 export function PhaseContent({ meeting, readOnly, onOutcome }: Readonly<Props>) {
@@ -44,9 +55,19 @@ export function PhaseContent({ meeting, readOnly, onOutcome }: Readonly<Props>) 
     case 'risk':
       return <ReviewPanel meeting={meeting} kind="risks" readOnly={readOnly} onOutcome={onOutcome} />
     case 'tension':
-      return <TensionPanel meeting={meeting} item={item?.kind === 'tension' ? item : undefined} readOnly={readOnly} />
+      return (
+        <div className="grid gap-6">
+          <TensionPanel meeting={meeting} item={item?.kind === 'tension' ? item : undefined} readOnly={readOnly} />
+          {item?.kind === 'tension' && <Attached meeting={meeting} itemId={item.id} readOnly={readOnly} />}
+        </div>
+      )
     case 'proposal':
-      return <GovernancePanel meeting={meeting} item={item?.kind === 'proposal' ? item : undefined} readOnly={readOnly} />
+      return (
+        <div className="grid gap-6">
+          <GovernancePanel meeting={meeting} item={item?.kind === 'proposal' ? item : undefined} readOnly={readOnly} />
+          {item?.kind === 'proposal' && <Attached meeting={meeting} itemId={item.id} readOnly={readOnly} />}
+        </div>
+      )
     default:
       break
   }
