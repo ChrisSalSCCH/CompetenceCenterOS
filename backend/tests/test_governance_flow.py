@@ -26,6 +26,15 @@ async def _headers(db, name: str) -> dict[str, str]:
 
 @pytest.fixture()
 async def seeded(db_session):
+    # The test database may already hold a demonstration organization with locked proposal versions (created by the
+    # smoke tests when the app starts). The guard triggers would refuse to cascade the delete; disabling them is part
+    # of this test's transaction and is rolled back with it.
+    for table, trigger in (
+        ("proposal_versions", "trg_guard_proposal_version"),
+        ("proposal_work_packages", "trg_guard_pwp"),
+        ("proposal_calc_lines", "trg_guard_pcalc"),
+    ):
+        await db_session.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
     await db_session.execute(text("DELETE FROM organizations"))
     org = await seed_demo(db_session)
     return org

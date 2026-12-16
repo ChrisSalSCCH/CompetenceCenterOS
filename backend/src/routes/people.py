@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from services.ctx import CtxDep
 from services.dbx import DbDep, err, q, q1
 from services.orgdata import history_rows, load_structure
+from services.standard_roles import derived_memberships
 
 router = APIRouter(prefix="/api", tags=["people"])
 
@@ -26,7 +27,7 @@ async def list_people(ctx: CtxDep, db: DbDep) -> list[dict]:
     )
     roles = await q(
         db,
-        """SELECT ra.user_id, r.id AS role_id, r.name AS role_name, c.id AS circle_id, c.name AS circle_name
+        """SELECT ra.user_id, r.id AS role_id, r.name AS role_name, r.role_type, c.id AS circle_id, c.name AS circle_name
            FROM role_assignments ra JOIN roles r ON r.id = ra.role_id AND r.deleted_at IS NULL
            JOIN circles c ON c.id = r.circle_id AND c.deleted_at IS NULL
            WHERE ra.organization_id = :o AND ra.deleted_at IS NULL ORDER BY c.name, r.name""",
@@ -58,7 +59,8 @@ async def person_detail(user_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
     for r in structure["roles"]:
         for h in r["holders"]:
             if h["user_id"] == user_id:
-                roles.append({"role_id": r["id"], "role_name": r["name"], "purpose": r["purpose"], "circle_id": r["circle_id"], "circle_name": cname.get(r["circle_id"]), "focus": h["focus"], "assignment_id": h["assignment_id"]})
+                roles.append({"role_id": r["id"], "role_name": r["name"], "purpose": r["purpose"], "circle_id": r["circle_id"], "circle_name": cname.get(r["circle_id"]), "focus": h["focus"], "assignment_id": h["assignment_id"],
+                              "role_type": r["role_type"], "project_id": r["project_id"], "assignment_type": h["assignment_type"], "valid_from": h["valid_from"], "valid_to": h["valid_to"]})
     circles: dict[Any, dict] = {}
     for r in roles:
         circles.setdefault(r["circle_id"], {"id": r["circle_id"], "name": r["circle_name"], "roles": []})["roles"].append(r["role_name"])
@@ -77,7 +79,7 @@ async def person_detail(user_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
               OR p.owning_role_id IN (SELECT role_id FROM role_assignments WHERE user_id = :u AND deleted_at IS NULL))""",
         o=ctx.org_id, u=user_id,
     )
-    return {**p, "roles": roles, "circles": list(circles.values()), "tasks": tasks, "projects": projects}
+    return {**p, "roles": roles, "circles": list(circles.values()), "tasks": tasks, "projects": projects, "derived_memberships": await derived_memberships(db, ctx.org_id, user_id)}
 
 
 @router.get("/my-roles", summary="Own roles with accountabilities, domains, authorities and linked work")
@@ -90,9 +92,17 @@ async def my_roles(ctx: CtxDep, db: DbDep) -> list[dict]:
         tasks = await q(db, "SELECT id, title, status, due_date, (due_date < CURRENT_DATE AND status <> 'done') AS is_overdue FROM tasks WHERE role_id = :r AND deleted_at IS NULL AND status <> 'done' ORDER BY due_date NULLS LAST LIMIT 8", r=r["id"])
         projects = await q(db, "SELECT id, name, status FROM projects WHERE owning_role_id = :r AND deleted_at IS NULL AND status IN ('planned','active','on_hold')", r=r["id"])
         metrics = await q(db, "SELECT id, name, unit, target_value, current_value FROM metrics WHERE role_id = :r AND deleted_at IS NULL", r=r["id"])
-        focus = next((h["focus"] for h in r["holders"] if h["user_id"] == ctx.user_id), None)
-        out.append({**{k: r[k] for k in ("id", "name", "purpose", "circle_id", "accountabilities", "domains", "authorities", "policies", "can_govern")}, "circle_name": cname.get(r["circle_id"]), "focus": focus, "co_holders": [h["name"] for h in r["holders"] if h["user_id"] != ctx.user_id], "tasks": tasks, "projects": projects, "metrics": metrics})
+        mine = next((h for h in r["holders"] if h["user_id"] == ctx.user_id), None)
+        focus = mine["focus"] if mine else None
+        out.append({**{k: r[k] for k in ("id", "name", "purpose", "circle_id", "accountabilities", "domains", "authorities", "policies", "can_govern", "role_type", "project_id")},
+                    "assignment_type": mine["assignment_type"] if mine else None, "valid_from": mine["valid_from"] if mine else None, "valid_to": mine["valid_to"] if mine else None,
+                    "circle_name": cname.get(r["circle_id"]), "focus": focus, "co_holders": [h["name"] for h in r["holders"] if h["user_id"] != ctx.user_id], "tasks": tasks, "projects": projects, "metrics": metrics})
     return out
+
+
+@router.get("/my-roles/derived", summary="Circles the caller belongs to only as representative of a subcircle")
+async def my_derived_memberships(ctx: CtxDep, db: DbDep) -> list[dict]:
+    return await derived_memberships(db, ctx.org_id, ctx.user_id)
 
 
 @router.get("/dashboard", summary="What requires my attention today")

@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { StandardRolesAdmin } from '@/components/StandardRolesAdmin'
 import { Avatar, ErrorBlock, LoadingBlock, PageHeader, PlannedNotice, Pill, Section } from '@/components/kit'
 import { useSession } from '@/contexts/SessionContext'
 import api from '@/lib/api'
@@ -234,12 +235,14 @@ export default function Admin() {
         <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="users">{t('Users')}</TabsTrigger>
           <TabsTrigger value="governance">{t('Governance')}</TabsTrigger>
+          <TabsTrigger value="standard-roles">{t('Standard roles')}</TabsTrigger>
           <TabsTrigger value="ai">{t('AI provider')}</TabsTrigger>
           <TabsTrigger value="audit">{t('Audit log')}</TabsTrigger>
           <TabsTrigger value="data">{t('Data')}</TabsTrigger>
         </TabsList>
         <TabsContent value="users"><UsersTab /></TabsContent>
         <TabsContent value="governance"><GovernanceTab /></TabsContent>
+        <TabsContent value="standard-roles"><StandardRolesAdmin /></TabsContent>
         <TabsContent value="ai"><AiTab /></TabsContent>
         <TabsContent value="audit"><AuditTab /></TabsContent>
         <TabsContent value="data"><DataTab /></TabsContent>

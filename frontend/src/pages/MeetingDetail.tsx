@@ -37,7 +37,16 @@ interface MeetingFull {
   status: string
   circle_id: string
   circle_name: string
+  facilitator_id: string | null
+  secretary_id: string | null
   facilitator_name: string | null
+  secretary_name: string | null
+  facilitator_is_substitute: boolean
+  secretary_is_substitute: boolean
+  standard_facilitator_id: string | null
+  standard_secretary_id: string | null
+  running_elections: { id: string; status: string; role_name: string }[]
+  can_document: boolean
   current_step: number
   checkin_notes: string
   notes: string
@@ -237,7 +246,7 @@ export default function MeetingDetail() {
       <PageHeader
         eyebrow={<Link to="/meetings" className="hover:text-primary">{t('Meetings')}</Link>}
         title={data.title}
-        subtitle={`${fmtDateTime(data.scheduled_at, lang)} · ${data.duration_min} min · ${data.circle_name} · ${t('Facilitator')}: ${data.facilitator_name ?? '–'}`}
+        subtitle={`${fmtDateTime(data.scheduled_at, lang)} · ${data.duration_min} min · ${data.circle_name} · ${t('Facilitator')}: ${data.facilitator_name ?? '–'} · ${t('Secretary')}: ${data.secretary_name ?? '–'}`}
         actions={
           <>
             <Pill>{t(data.meeting_type)}</Pill>
@@ -319,6 +328,15 @@ export default function MeetingDetail() {
         </div>
 
         <div className="space-y-4">
+          <Section title={t('Meeting roles')} index={1}>
+            <MeetingRoles m={data} canChange={data.can_run && data.status === 'scheduled' && !isObserver} />
+            {data.running_elections.length > 0 && (
+              <div className="mt-3 border-t pt-3 text-xs">
+                <div className="font-mono-label mb-1 text-muted-foreground">{t('Running elections of this circle')}</div>
+                <ul className="space-y-1">{data.running_elections.map((x) => <li key={x.id}><Link className="text-primary hover:underline" to={`/organization/elections/${x.id}`}>{x.role_name}</Link></li>)}</ul>
+              </div>
+            )}
+          </Section>
           <Section title={t('Participants')} index={1}>
             <ul className="space-y-2">
               {data.participants.map((p) => (
@@ -342,6 +360,31 @@ export default function MeetingDetail() {
         </div>
       </div>
     </>
+  )
+}
+
+function MeetingRoles({ m, canChange }: Readonly<{ m: MeetingFull; canChange: boolean }>) {
+  const { t } = useT()
+  const act = useAct()
+  const { data: people } = useGet<{ id: string; name: string }[]>(canChange ? '/people' : null)
+  const rows = [
+    { field: 'facilitator_id', label: 'Facilitator', value: m.facilitator_id, name: m.facilitator_name, substitute: m.facilitator_is_substitute },
+    { field: 'secretary_id', label: 'Secretary', value: m.secretary_id, name: m.secretary_name, substitute: m.secretary_is_substitute },
+  ]
+  return (
+    <ul className="space-y-3">
+      {rows.map((r) => (
+        <li key={r.field} className="text-sm">
+          <div className="font-mono-label mb-1 flex items-center gap-2 text-muted-foreground">{t(r.label)}{r.substitute && <Pill tone="ochre">{t('Substitute')}</Pill>}</div>
+          {canChange ? (
+            <Select value={r.value ?? ''} onValueChange={(v) => act('patch', `/meetings/${m.id}`, { [r.field]: v })}>
+              <SelectTrigger aria-label={t(r.label)}><SelectValue placeholder={t('Not assigned')} /></SelectTrigger>
+              <SelectContent>{(people ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+            </Select>
+          ) : <span>{r.name ?? '–'}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -16,6 +16,7 @@ Die gewünschte Kombination Angular, .NET und PrimeNG ist in dieser Umgebung nic
 - `routes/` – dünne HTTP-Schicht: `session`, `structure`, `governance`, `meetings`, `work`, `goals`, `people`, `search`, `ai`, `admin`, `portfolio`, `catalog`, `crm` (siehe `portfolio-crm.md`).
 - `services/ctx.py` – Mandant, Rolle des Aufrufers und Berechtigungsregeln. Jede Abfrage trägt `organization_id`.
 - `services/governance.py` – Governance-Engine: Änderungsoperationen, Workflow-Regeln, Snapshots.
+- `services/standard_roles.py` – Standardrollen (Circle Lead, Circle Representative, Facilitator, Secretary): Vorlagen, Anlage, Altbestand, Besetzung, Berechtigungen, abgeleitete Mitgliedschaft (siehe `standard-roles.md`).
 - `services/orgdata.py` – Lesemodelle der Struktur (aktuell und zu einem Stichtag).
 - `services/search.py`, `services/analysis.py` – deterministische Suche, Überschneidungserkennung.
 - `services/assistant.py`, `services/llm.py`, `services/secrets.py` – Circle Intelligence und anbieterunabhängige LLM-Schicht.
@@ -44,6 +45,8 @@ Strukturänderungen sind **Änderungsoperationen** (`create_/update_/delete_` f�
 - Zyklen in verschachtelten Kreisen werden serverseitig verhindert (`would_create_cycle`).
 - Es kann mehrere oberste Kreise geben (Kreise ohne übergeordneten Kreis). Nur Administratoren legen sie an, machen einen Kreis dazu oder entfernen sie, und zwar immer direkt, weil es keinen übergeordneten Kreis gibt, der darüber entscheiden könnte. Der letzte verbleibende Kreis lässt sich nicht entfernen.
 - Kreise lassen sich samt ihren Unterkreisen und Rollen unter einen anderen Kreis verschieben (`PATCH /api/circles/{id}` mit `parent_id`; `null` macht ihn zum obersten Kreis). Beim Anwenden muss die ausführende Person im Zielkreis governen dürfen; die Verschiebung steht als eigener Eintrag im Governance-Verlauf. Der geerbte Governance-Workflow richtet sich danach nach dem neuen übergeordneten Kreis.
+
+Jeder Kreis trägt seine Standardrollen als normale Rollen mit `role_type`. Sie entstehen mit dem Kreis, sind vor dem Löschen und Verschieben geschützt und werden durch Ernennung oder moderierte Wahl besetzt; Besetzungen behalten ihre Historie. Details: `standard-roles.md`.
 
 ## KI-Schicht
 

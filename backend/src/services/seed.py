@@ -18,6 +18,7 @@ from services.ctx import Ctx
 from services.dbx import jb, q1, x
 from services.governance import _replace_items, circle_snapshot, record_change, role_snapshot
 from services.seed_portfolio import seed_portfolio
+from services.standard_roles import reconcile_organization, term_end
 
 logger = logging.getLogger(__name__)
 
@@ -471,4 +472,28 @@ async def seed_demo(db) -> UUID:  # noqa: PLR0915 - one linear data script
     for action, summary in [("demo.seeded", "Demonstration data created"), ("proposal.created", "Create role Service Level Analyst"), ("proposal.rejected", "Merge Quality Steward into Service Operations Lead")]:
         await x(db, "INSERT INTO audit_events (organization_id, actor_id, action, entity_type, summary) VALUES (:o, :u, :a, 'organization', :s)", o=org, u=uid["anna"], a=action, s=summary)
     await seed_portfolio(db, org)
+    await _seed_standard_roles(db, ctx, org, cid, uid)
     return org
+
+
+async def _seed_standard_roles(db, ctx: Ctx, org: UUID, cid: dict[str, UUID], uid: dict[str, UUID]) -> None:
+    """Standard roles for the demonstration circles: older roles are classified, the rest created and partly filled."""
+    await reconcile_organization(db, ctx)
+    await x(db, "UPDATE role_assignments SET assignment_type = 'appointment' WHERE role_id IN (SELECT id FROM roles WHERE organization_id = :o AND role_type = 'CIRCLE_LEAD')", o=org)
+    await x(db, "UPDATE role_assignments SET assignment_type = 'election' WHERE role_id IN (SELECT id FROM roles WHERE organization_id = :o AND role_type IN ('FACILITATOR','SECRETARY'))", o=org)
+    # circle, type, person; the other standard roles stay open to show unfilled roles
+    holders = [
+        ("cs", "FACILITATOR", "tobias"), ("cs", "SECRETARY", "clara"), ("cs", "CIRCLE_REPRESENTATIVE", "david"),
+        ("so", "CIRCLE_REPRESENTATIVE", "felix"), ("vp", "CIRCLE_REPRESENTATIVE", "ravi"), ("vp", "FACILITATOR", "felix"),
+    ]
+    start = date.today() - timedelta(days=60)
+    for circle, role_type, person in holders:
+        role = await q1(db, "SELECT id FROM roles WHERE circle_id = :c AND role_type = :t AND deleted_at IS NULL", c=cid[circle], t=role_type)
+        if role is None:
+            continue
+        await x(
+            db,
+            """INSERT INTO role_assignments (organization_id, role_id, user_id, assignment_type, valid_from, valid_to, decision_note, decided_by, created_by)
+               VALUES (:o, :r, :u, 'election', :vf, :vt, 'Elected in the circle governance meeting (demonstration data).', :a, :a)""",
+            o=org, r=role["id"], u=uid[person], vf=start, vt=term_end(start, 12), a=uid["anna"],
+        )

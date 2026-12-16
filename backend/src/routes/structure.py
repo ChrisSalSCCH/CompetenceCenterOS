@@ -24,6 +24,7 @@ from services.dbx import DbDep, err, q, q1, x
 from services.events import audit, notify
 from services.governance import ChangeOp, apply_op, submit_structural_change, validate_circle_move
 from services.orgdata import history_rows, load_structure, load_structure_as_of
+from services.standard_roles import after_holder_change, can_appoint, circle_members, end_assignment
 
 router = APIRouter(prefix="/api", tags=["structure"])
 
@@ -146,11 +147,7 @@ async def circle_detail(circle_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
     breadcrumb = [{"id": a["id"], "name": a["name"]} for a in reversed(ancestors)]
     subs = [c for c in data["circles"] if c["parent_id"] == circle_id]
     roles = [r for r in data["roles"] if r["circle_id"] == circle_id]
-    members: dict[UUID, dict[str, Any]] = {}
-    for r in roles:
-        for h in r["holders"]:
-            m = members.setdefault(h["user_id"], {"user_id": h["user_id"], "name": h["name"], "avatar_color": h["avatar_color"], "roles": []})
-            m["roles"].append({"id": r["id"], "name": r["name"]})
+    members = await circle_members(db, ctx.org_id, circle_id)  # role holders plus representatives of subcircles
     projects = await q(
         db,
         """SELECT p.id, p.name, p.status, p.priority, p.due_date, r.name AS owning_role_name
@@ -187,7 +184,7 @@ async def circle_detail(circle_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
         "breadcrumb": breadcrumb,
         "subcircles": subs,
         "roles": roles,
-        "members": list(members.values()),
+        "members": members,
         "projects": projects,
         "tasks": tasks,
         "proposals": proposals,
@@ -392,6 +389,8 @@ async def delete_role(role_id: UUID, ctx: CtxDep, db: DbDep, reason: str = "") -
 async def assign_role(role_id: UUID, body: AssignmentCreate, ctx: CtxDep, db: DbDep) -> dict:
     require_write(ctx)
     role = await require_role(db, ctx, role_id)
+    if role["role_type"] != "CUSTOM":
+        raise err(409, "STANDARD_ROLE_USE_APPOINTMENT", "Standard roles are filled by appointment or election, not by a plain assignment.")
     await require_govern(db, ctx, role["circle_id"])
     member = await q1(db, "SELECT 1 AS ok FROM memberships WHERE organization_id = :o AND user_id = :u AND active", o=ctx.org_id, u=body.user_id)
     if member is None:
@@ -418,16 +417,20 @@ async def unassign(assignment_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
     require_write(ctx)
     a = await q1(
         db,
-        """SELECT ra.id, ra.user_id, ra.role_id, r.circle_id, r.name FROM role_assignments ra
+        """SELECT ra.id, ra.user_id, ra.role_id, r.circle_id, r.name, r.role_type FROM role_assignments ra
            JOIN roles r ON r.id = ra.role_id WHERE ra.id = :id AND ra.organization_id = :o AND ra.deleted_at IS NULL""",
         id=assignment_id, o=ctx.org_id,
     )
     if a is None:
         raise err(404, "ASSIGNMENT_NOT_FOUND", "Assignment not found.")
-    if a["user_id"] != ctx.user_id:
-        await require_govern(db, ctx, a["circle_id"])
-    await x(db, "UPDATE role_assignments SET deleted_at = NOW(), updated_by = :u WHERE id = :id", id=assignment_id, u=ctx.user_id)
-    await x(db, "UPDATE roles SET lead_user_id = NULL WHERE id = :r AND lead_user_id = :u", r=a["role_id"], u=a["user_id"])
+    own = a["user_id"] == ctx.user_id
+    if not own:
+        if a["role_type"] == "CUSTOM":
+            await require_govern(db, ctx, a["circle_id"])
+        elif not await can_appoint(db, ctx, {"circle_id": a["circle_id"], "role_type": a["role_type"]}):
+            raise err(403, "GOVERNANCE_FORBIDDEN", "You may not release the holder of this standard role.")
+    await end_assignment(db, ctx, a, "resigned" if own else "removed")
+    await after_holder_change(db, ctx, {"circle_id": a["circle_id"], "role_type": a["role_type"]})
     await audit(db, ctx, "role.unassigned", "role", a["role_id"], f"Removed assignment from {a['name']}")
     await db.commit()
     return {"ok": True}

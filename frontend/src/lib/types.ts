@@ -16,6 +16,9 @@ export interface Holder {
   focus: string | null
   name: string
   avatar_color: string
+  assignment_type: 'direct' | 'appointment' | 'election'
+  valid_from: string | null
+  valid_to: string | null
 }
 
 export interface CircleNode {
@@ -39,6 +42,11 @@ export interface RoleNode {
   allow_multiple: boolean
   can_govern: boolean
   lead_user_id: string | null
+  role_type: 'CIRCLE_LEAD' | 'CIRCLE_REPRESENTATIVE' | 'FACILITATOR' | 'SECRETARY' | 'CUSTOM'
+  needs_review: boolean
+  review_note: string | null
+  template_customized: boolean
+  project_id: string | null
   accountabilities: Item[]
   domains: Item[]
   policies: Item[]

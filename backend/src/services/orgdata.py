@@ -19,7 +19,8 @@ async def load_structure(db, org_id: UUID) -> dict[str, list[dict[str, Any]]]:
     )
     roles = await q(
         db,
-        """SELECT id, circle_id, name, purpose, description, allow_multiple, can_govern, lead_user_id
+        """SELECT id, circle_id, name, purpose, description, allow_multiple, can_govern, lead_user_id,
+                  role_type, needs_review, review_note, template_customized, project_id
            FROM roles WHERE organization_id = :o AND deleted_at IS NULL ORDER BY name""",
         o=org_id,
     )
@@ -31,7 +32,7 @@ async def load_structure(db, org_id: UUID) -> dict[str, list[dict[str, Any]]]:
     )
     holders = await q(
         db,
-        """SELECT ra.id AS assignment_id, ra.role_id, ra.user_id, ra.focus,
+        """SELECT ra.id AS assignment_id, ra.role_id, ra.user_id, ra.focus, ra.assignment_type, ra.valid_from, ra.valid_to,
                   u.display_name AS name, m.avatar_color
            FROM role_assignments ra
            JOIN users u ON u.id = ra.user_id
@@ -81,6 +82,7 @@ async def load_structure_as_of(db, org_id: UUID, as_of: datetime) -> dict[str, l
         snap["holders"] = []
         snap["lead_user_id"] = None
         snap.setdefault("authorities", [])
+        snap.setdefault("role_type", "CUSTOM")
         (circles if r["entity_type"] == "circle" else roles).append(snap)
     return {"circles": circles, "roles": roles}
 

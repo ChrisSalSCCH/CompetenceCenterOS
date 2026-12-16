@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { MoveRight, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, EmptyState, ErrorBlock, ItemList, LoadingBlock, ModePill, PageHeader, Pill, ProgressBar, PriorityPill, Section, Stat, StatusPill } from '@/components/kit'
 import { HistoryTimeline } from '@/components/HistoryTimeline'
 import { CircleFormDialog, MoveCircleDialog, RoleFormDialog } from '@/components/StructureForms'
+import { RoleKindPill, StandardRolesPanel } from '@/components/StandardRoles'
+import { groupRolesByKind, type CircleMember } from '@/lib/standard-roles'
 import { useSession } from '@/contexts/SessionContext'
 import { fmtDate, fmtDateTime, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
@@ -15,7 +17,7 @@ interface CircleFull extends CircleNode {
   breadcrumb: { id: string; name: string }[]
   subcircles: CircleNode[]
   roles: RoleNode[]
-  members: { user_id: string; name: string; avatar_color: string; roles: { id: string; name: string }[] }[]
+  members: CircleMember[]
   projects: { id: string; name: string; status: string; priority: string; due_date: string | null; owning_role_name: string | null }[]
   tasks: { id: string; title: string; status: string; priority: string; due_date: string | null; assignee_name: string | null }[]
   proposals: { id: string; title: string; status: string; workflow: string; created_at: string }[]
@@ -44,6 +46,7 @@ export default function CircleDetail() {
   const { id } = useParams()
   const { t, lang } = useT()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const { isObserver, isAdmin } = useSession()
   const { data, isLoading, error } = useGet<CircleFull>(id ? `/circles/${id}` : null)
   const { data: dash } = useGet<Dashboard>(id ? `/circles/${id}/dashboard` : null)
@@ -79,10 +82,10 @@ export default function CircleDetail() {
         }
       />
 
-      <Tabs defaultValue="overview" className="space-y-4">
+      <Tabs defaultValue={params.get('tab') ?? 'overview'} className="space-y-4">
         <TabsList className="h-auto flex-wrap">
-          {['overview', 'roles', 'people', 'governance', 'work', 'meetings', 'history'].map((k) => (
-            <TabsTrigger key={k} value={k}>{t({ overview: 'Overview', roles: 'Roles', people: 'People', governance: 'Governance', work: 'Work', meetings: 'Meetings', history: 'History' }[k] as string)}</TabsTrigger>
+          {['overview', 'standard', 'roles', 'people', 'governance', 'work', 'meetings', 'history'].map((k) => (
+            <TabsTrigger key={k} value={k}>{t({ overview: 'Overview', standard: 'Standard roles', roles: 'Roles', people: 'People', governance: 'Governance', work: 'Work', meetings: 'Meetings', history: 'History' }[k] as string)}</TabsTrigger>
           ))}
         </TabsList>
 
@@ -141,28 +144,40 @@ export default function CircleDetail() {
           </div>
         </TabsContent>
 
-        <TabsContent value="roles">
-          {data.roles.length === 0 ? <EmptyState title={t('No roles in this circle yet')} action={!isObserver ? <Button size="sm" onClick={() => setRoleDlg(true)}>{t('New role')}</Button> : undefined} /> : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {data.roles.map((r, i) => (
-                <Link key={r.id} to={`/organization/roles/${r.id}`} className="paper-card interactive reveal block p-4" style={{ ['--i' as string]: i }}>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-display text-lg font-semibold leading-tight">{r.name}</h3>
-                    {r.can_govern && <Pill tone="ink">{t('Governance')}</Pill>}
-                  </div>
-                  <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{r.purpose}</p>
-                  <div className="mt-3 flex items-center gap-1">
-                    {r.holders.length === 0 ? <Pill tone="ochre">{t('unfilled')}</Pill> : r.holders.map((h) => <Avatar key={h.assignment_id} name={h.name} color={h.avatar_color} size={26} />)}
-                    <span className="ml-1 text-xs text-muted-foreground">{r.holders.map((h) => h.name).join(', ')}</span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
+        <TabsContent value="standard">
+          <StandardRolesPanel circleId={data.id} />
+        </TabsContent>
+
+        <TabsContent value="roles" className="space-y-6">
+          {data.roles.length === 0 && <EmptyState title={t('No roles in this circle yet')} action={!isObserver ? <Button size="sm" onClick={() => setRoleDlg(true)}>{t('New role')}</Button> : undefined} />}
+          {([['standard', 'Standard roles'], ['functional', 'Functional roles'], ['project', 'Project roles']] as const).map(([kind, label]) => {
+            const list = groupRolesByKind(data.roles)[kind]
+            if (list.length === 0) return null
+            return (
+              <div key={kind}>
+                <div className="font-mono-label mb-2 text-muted-foreground">{t(label)}</div>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {list.map((r, i) => (
+                    <Link key={r.id} to={`/organization/roles/${r.id}`} className="paper-card interactive reveal block p-4" style={{ ['--i' as string]: i }}>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-display text-lg font-semibold leading-tight">{r.name}</h3>
+                        <span className="flex flex-col items-end gap-1">{r.can_govern && <Pill tone="ink">{t('Governance')}</Pill>}<RoleKindPill role={r} /></span>
+                      </div>
+                      <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{r.purpose}</p>
+                      <div className="mt-3 flex items-center gap-1">
+                        {r.holders.length === 0 ? <Pill tone={kind === 'standard' ? 'danger' : 'ochre'}>{t('unfilled')}</Pill> : r.holders.map((h) => <Avatar key={h.assignment_id} name={h.name} color={h.avatar_color} size={26} />)}
+                        <span className="ml-1 text-xs text-muted-foreground">{r.holders.map((h) => h.name).join(', ')}</span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </TabsContent>
 
         <TabsContent value="people">
-          <Section title={t('Members derived from role assignments')}>
+          <Section title={t('Members derived from role assignments and subcircle representatives')}>
             {data.members.length === 0 ? <EmptyState title={t('Nobody holds a role in this circle yet')} /> : (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {data.members.map((m) => (
@@ -170,7 +185,7 @@ export default function CircleDetail() {
                     <Avatar name={m.name} color={m.avatar_color} size={38} />
                     <div>
                       <div className="text-sm font-medium">{m.name}</div>
-                      <div className="text-xs text-muted-foreground">{m.roles.map((r) => r.name).join(' · ')}</div>
+                      <div className="text-xs text-muted-foreground">{[...m.roles.map((r) => r.name), ...m.derived.map((d) => `${t('Representative of')} ${d.circle_name}`)].join(' · ')}</div>
                     </div>
                   </Link>
                 ))}

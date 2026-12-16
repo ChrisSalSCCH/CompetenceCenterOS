@@ -13,6 +13,9 @@ import { useSession } from '@/contexts/SessionContext'
 import { fmtDateTime, useAct, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import type { PersonRow, Structure, TensionRow } from '@/lib/types'
+import type { CircleStandardRoles } from '@/lib/standard-roles'
+
+const DEFAULT_SECRETARY = 'default'
 
 interface MeetingRow {
   id: string
@@ -55,7 +58,11 @@ function ScheduleDialog({ open, onOpenChange, circleId }: Readonly<{ open: boole
   const [start, setStart] = useState(defaultStart())
   const [duration, setDuration] = useState(60)
   const [facilitator, setFacilitator] = useState('')
+  const [secretary, setSecretary] = useState(DEFAULT_SECRETARY)
   const [picked, setPicked] = useState<string[]>([])
+  const { data: standard } = useGet<CircleStandardRoles>(open && circle ? `/circles/${circle}/standard-roles` : null)
+  const standardFacilitator = standard?.roles.find((r) => r.role_type === 'FACILITATOR')?.holder
+  const standardSecretary = standard?.roles.find((r) => r.role_type === 'SECRETARY')?.holder
   const { data: tensions } = useGet<TensionRow[]>(open && circle ? '/tensions' : null, { scope: 'circle', circle_id: circle, status: 'open' })
 
   useEffect(() => {
@@ -67,6 +74,12 @@ function ScheduleDialog({ open, onOpenChange, circleId }: Readonly<{ open: boole
     }
   }, [open, circleId, structure, session])
 
+  // The circle's Facilitator and Secretary run its meetings; anyone else chosen here acts as a substitute.
+  useEffect(() => {
+    setFacilitator(standardFacilitator?.user_id ?? session?.user.id ?? '')
+    setSecretary(DEFAULT_SECRETARY)
+  }, [circle, standardFacilitator?.user_id, session])
+
   const circleName = structure?.circles.find((c) => c.id === circle)?.name ?? ''
   const save = async () => {
     const label = TYPES.find((x) => x[0] === type)?.[1] ?? 'Meeting'
@@ -77,6 +90,7 @@ function ScheduleDialog({ open, onOpenChange, circleId }: Readonly<{ open: boole
       scheduled_at: new Date(start).toISOString(),
       duration_min: duration,
       facilitator_id: facilitator || undefined,
+      secretary_id: secretary === DEFAULT_SECRETARY ? undefined : secretary,
       tension_ids: picked,
     })
     if (res) {
@@ -90,7 +104,7 @@ function ScheduleDialog({ open, onOpenChange, circleId }: Readonly<{ open: boole
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-display text-xl">{t('Schedule meeting')}</DialogTitle>
-          <DialogDescription>{t('Participants default to everyone holding a role in the circle. The template creates the agenda.')}</DialogDescription>
+          <DialogDescription>{t('Participants default to all members of the circle, including the representatives of its subcircles. The template creates the agenda.')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="grid grid-cols-2 gap-3">
@@ -120,6 +134,18 @@ function ScheduleDialog({ open, onOpenChange, circleId }: Readonly<{ open: boole
               <SelectTrigger aria-label={t('Facilitator')}><SelectValue /></SelectTrigger>
               <SelectContent>{(people ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
             </Select>
+            {standardFacilitator && facilitator !== standardFacilitator.user_id && <p className="text-xs text-[hsl(var(--ochre))]">{t('Substitute for the Facilitator')} {standardFacilitator.name}</p>}
+          </div>
+          <div className="grid gap-1.5">
+            <Label>{t('Secretary')}</Label>
+            <Select value={secretary} onValueChange={setSecretary}>
+              <SelectTrigger aria-label={t('Secretary')}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={DEFAULT_SECRETARY}>{standardSecretary ? `${standardSecretary.name} (${t('Secretary of the circle')})` : t('No secretary')}</SelectItem>
+                {(people ?? []).filter((p) => p.id !== standardSecretary?.user_id).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {standardSecretary && secretary !== DEFAULT_SECRETARY && <p className="text-xs text-[hsl(var(--ochre))]">{t('Substitute for the Secretary')} {standardSecretary.name}</p>}
           </div>
           {type === 'tactical' && (tensions ?? []).length > 0 && (
             <fieldset className="grid gap-2 rounded-lg border p-3">

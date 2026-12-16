@@ -164,6 +164,7 @@ async def role_snapshot(db, org_id: UUID, role_id: UUID, include_deleted: bool =
         "purpose": r["purpose"],
         "description": r["description"],
         "circle_id": str(r["circle_id"]),
+        "role_type": r["role_type"],
         "allow_multiple": r["allow_multiple"],
         "can_govern": r["can_govern"],
         "accountabilities": items["accountabilities"],
@@ -333,6 +334,9 @@ async def _create_circle(db, ctx, op, d, org, pid, source, reason):
     summary = f"Created circle “{name}”"
     await record_change(db, ctx, proposal_id=pid, circle_id=cid, entity_type="circle", entity_id=cid, op="create",
                         before=None, after=after, source=source, summary=summary, reason=reason)
+    from services.standard_roles import ensure_standard_roles
+
+    await ensure_standard_roles(db, ctx, cid, source=source, proposal_id=pid)
     return {"entity_type": "circle", "entity_id": cid, "op": "create", "summary": summary}
 
 
@@ -361,6 +365,11 @@ async def _update_circle(db, ctx, op, d, org, pid, source, reason):
     for key in ("accountabilities", "domains", "policies"):
         if key in d:
             await _replace_items(db, ctx, key, d[key], circle_id=cid)
+    if "parent_id" in sets:
+        # A circle below another circle sends a representative there; a top-level circle has none.
+        from services.standard_roles import ensure_standard_roles
+
+        await ensure_standard_roles(db, ctx, cid, source=source, proposal_id=pid)
     after = await circle_snapshot(db, org, cid)
     summary = f"Updated circle “{after['name']}”"
     if moved_to is not None:
@@ -380,9 +389,19 @@ async def _delete_circle(db, ctx, op, d, org, pid, source, reason):
         if not others["n"]:
             raise err(409, "LAST_CIRCLE_FIXED", "The last remaining circle cannot be removed.")
     kids = await q1(db, "SELECT COUNT(*) AS n FROM circles WHERE parent_id = :id AND deleted_at IS NULL", id=cid)
-    roles = await q1(db, "SELECT COUNT(*) AS n FROM roles WHERE circle_id = :id AND deleted_at IS NULL", id=cid)
-    if kids["n"] or roles["n"]:
-        raise err(409, "CIRCLE_NOT_EMPTY", "Remove or move the roles and subcircles first.")
+    roles = await q(
+        db,
+        """SELECT r.id, r.role_type, (SELECT COUNT(*) FROM role_assignments ra WHERE ra.role_id = r.id AND ra.deleted_at IS NULL) AS holders
+           FROM roles r WHERE r.circle_id = :id AND r.deleted_at IS NULL""",
+        id=cid,
+    )
+    # Unfilled standard roles belong to the circle and disappear with it; every other role must be moved or removed first.
+    if kids["n"] or any(r["role_type"] == "CUSTOM" or r["holders"] for r in roles):
+        raise err(409, "CIRCLE_NOT_EMPTY", "Remove or move the roles and subcircles first, and release the holders of standard roles.")
+    from services.standard_roles import retire_role
+
+    for r in roles:
+        await retire_role(db, ctx, r["id"], source=source, proposal_id=pid)
     await x(db, "UPDATE circles SET deleted_at = NOW(), updated_at = NOW(), updated_by = :a WHERE id = :id", id=cid, a=ctx.user_id)
     summary = f"Removed circle “{before['name']}”"
     await record_change(db, ctx, proposal_id=pid, circle_id=cid, entity_type="circle", entity_id=cid, op="delete",
@@ -426,6 +445,18 @@ async def _update_role(db, ctx, op, d, org, pid, source, reason):
     rid = await _ensure_role(db, org, op.id)
     before = await role_snapshot(db, org, rid)
     sets: dict[str, Any] = {}
+    if before["role_type"] != "CUSTOM":
+        # Standard roles keep their circle and their single holder; their wording may be adapted by governance.
+        if "circle_id" in d and str(d["circle_id"]) != before["circle_id"]:
+            raise err(409, "STANDARD_ROLE_PROTECTED", "A standard role cannot be moved to another circle.", "circle_id")
+        d = {k: v for k, v in d.items() if k != "circle_id"}
+        if d.get("allow_multiple"):
+            raise err(409, "STANDARD_ROLE_PROTECTED", "A standard role has exactly one holder.", "allow_multiple")
+        d.pop("allow_multiple", None)
+        if "can_govern" in d and bool(d["can_govern"]) != before["can_govern"]:
+            raise err(409, "STANDARD_ROLE_PROTECTED", "The governance authority of a standard role is fixed.", "can_govern")
+        d.pop("can_govern", None)
+        sets["template_customized"] = True
     if "name" in d:
         sets["name"] = _clean_name(d, True)
     for k in ("purpose", "description"):
@@ -457,7 +488,9 @@ async def _update_role(db, ctx, op, d, org, pid, source, reason):
 async def _delete_role(db, ctx, op, d, org, pid, source, reason):
     rid = await _ensure_role(db, org, op.id)
     before = await role_snapshot(db, org, rid)
-    await x(db, "UPDATE role_assignments SET deleted_at = NOW() WHERE role_id = :r AND deleted_at IS NULL", r=rid)
+    if before["role_type"] != "CUSTOM":
+        raise err(409, "STANDARD_ROLE_PROTECTED", "Standard roles cannot be removed. Release the holder instead; the role may stay unfilled.")
+    await x(db, "UPDATE role_assignments SET deleted_at = NOW(), valid_to = CURRENT_DATE, ended_reason = 'role_removed' WHERE role_id = :r AND deleted_at IS NULL", r=rid)
     await x(db, "UPDATE roles SET deleted_at = NOW(), updated_at = NOW(), updated_by = :a WHERE id = :r", r=rid, a=ctx.user_id)
     summary = f"Removed role “{before['name']}”"
     await record_change(db, ctx, proposal_id=pid, circle_id=UUID(before["circle_id"]), entity_type="role", entity_id=rid,

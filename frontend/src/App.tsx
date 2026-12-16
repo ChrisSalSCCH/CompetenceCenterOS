@@ -15,6 +15,7 @@ import Organization from '@/pages/Organization'
 import CircleDetail from '@/pages/CircleDetail'
 import RoleDetail from '@/pages/RoleDetail'
 import MyRoles from '@/pages/MyRoles'
+import ElectionDetail from '@/pages/ElectionDetail'
 import People from '@/pages/People'
 import PersonDetail from '@/pages/PersonDetail'
 import Governance from '@/pages/Governance'
@@ -75,6 +76,7 @@ function Gate() {
         <Route path="organization" element={<Organization />} />
         <Route path="organization/circles/:id" element={<CircleDetail />} />
         <Route path="organization/roles/:id" element={<RoleDetail />} />
+        <Route path="organization/elections/:id" element={<ElectionDetail />} />
         <Route path="my-roles" element={<MyRoles />} />
         <Route path="people" element={<People />} />
         <Route path="people/:id" element={<PersonDetail />} />

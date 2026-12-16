@@ -11,6 +11,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { RoleScopesSection } from '@/components/crm/RoleScopesSection'
 import { HistoryTimeline } from '@/components/HistoryTimeline'
 import { RoleFormDialog, useSubmitFeedback } from '@/components/StructureForms'
+import { RoleKindPill } from '@/components/StandardRoles'
+import { ASSIGNMENT_LABEL, ROLE_TYPE_LABEL } from '@/lib/standard-roles'
 import { useSession } from '@/contexts/SessionContext'
 import { fmtDate, useAct, useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
@@ -28,6 +30,12 @@ interface RoleFull extends RoleNode {
   history: HistoryEntry[]
   effective_mode: GovMode
   can_govern: boolean
+}
+
+function standardAction(isStandard: boolean, allowed: boolean, circleId: string, t: (s: string) => string, assign: () => void) {
+  if (!allowed) return undefined
+  if (isStandard) return <Button size="sm" variant="outline" asChild><Link to={`/organization/circles/${circleId}?tab=standard`}><UserPlus className="mr-1 h-4 w-4" />{t('Appoint or elect')}</Link></Button>
+  return <Button size="sm" variant="outline" onClick={assign}><UserPlus className="mr-1 h-4 w-4" />{t('Assign')}</Button>
 }
 
 export default function RoleDetail() {
@@ -51,6 +59,7 @@ export default function RoleDetail() {
   if (error || !data) return <ErrorBlock message={error?.message} />
   const circles = structure?.circles ?? []
   const holderIds = new Set(data.holders.map((h) => h.user_id))
+  const isStandard = data.role_type !== 'CUSTOM'
 
   const assign = async () => {
     if (!person) return
@@ -87,8 +96,9 @@ export default function RoleDetail() {
           <>
             <ModePill mode={data.effective_mode} />
             {data.can_govern && <Pill tone="ink">{t('Governance authority')}</Pill>}
+            <RoleKindPill role={data} />
             {!isObserver && <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil className="mr-1 h-4 w-4" />{t('Edit')}</Button>}
-            {!isObserver && (
+            {!isObserver && !isStandard && (
               <ConfirmDialog
                 trigger={<Button variant="ghost" size="sm" className="text-destructive"><Trash2 className="mr-1 h-4 w-4" />{t('Remove')}</Button>}
                 title={t('Remove this role?')}
@@ -168,9 +178,10 @@ export default function RoleDetail() {
           <Section
             title={t('Role holders')}
             index={2}
-            action={data.can_govern && !isObserver ? <Button size="sm" variant="outline" onClick={() => setAssignOpen(true)}><UserPlus className="mr-1 h-4 w-4" />{t('Assign')}</Button> : undefined}
+            action={standardAction(isStandard, data.can_govern && !isObserver, data.circle_id, t, () => setAssignOpen(true))}
           >
-            {data.holders.length === 0 && <Pill tone="ochre">{t('unfilled')}</Pill>}
+            {isStandard && <p className="mb-3 text-xs text-muted-foreground">{t(ROLE_TYPE_LABEL[data.role_type])}: {t('filled by appointment or election, cannot be removed.')}</p>}
+            {data.holders.length === 0 && <Pill tone={isStandard ? 'danger' : 'ochre'}>{t('unfilled')}</Pill>}
             <ul className="space-y-2">
               {data.holders.map((h) => (
                 <li key={h.assignment_id} className="flex items-center gap-2">
@@ -178,6 +189,7 @@ export default function RoleDetail() {
                   <Link to={`/people/${h.user_id}`} className="flex-1 text-sm hover:text-primary">
                     <span className="flex items-center gap-1 font-medium">{h.name}{data.lead_user_id === h.user_id && <Star className="h-3.5 w-3.5 fill-[hsl(var(--ochre))] text-[hsl(var(--ochre))]" aria-label={t('Role lead')} />}</span>
                     {h.focus && <span className="block text-xs text-muted-foreground">{h.focus}</span>}
+                    {isStandard && <span className="block text-xs text-muted-foreground">{t(ASSIGNMENT_LABEL[h.assignment_type])} · {t('since')} {fmtDate(h.valid_from, lang)}{h.valid_to ? ` · ${t('until')} ${fmtDate(h.valid_to, lang)}` : ''}</span>}
                   </Link>
                   {data.can_govern && !isObserver && (
                     <>

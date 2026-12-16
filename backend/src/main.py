@@ -139,6 +139,10 @@ async def lifespan(app: FastAPI):
                 await seed_if_empty()
             # Demo organizations created before the portfolio/CRM modules get their sample data once.
             await seed_portfolio_if_missing()
+            # Every circle gets its standard roles; roles that existed before are classified, never duplicated.
+            from services.standard_roles import reconcile_all
+
+            await reconcile_all()
 
     yield
     logger.info("Shutdown complete")

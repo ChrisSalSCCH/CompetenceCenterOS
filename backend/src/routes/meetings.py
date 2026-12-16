@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from services.ctx import CtxDep, can_govern, require_circle, require_write
 from services.dbx import DbDep, err, q, q1, set_clause, x
 from services.events import audit, notify
+from services.standard_roles import FACILITATOR, SECRETARY, circle_members, function_holders, queue_calendar_event, role_holder_ids
 
 router = APIRouter(prefix="/api", tags=["meetings"])
 
@@ -38,7 +39,8 @@ class MeetingCreate(BaseModel):
     meeting_type: MeetingType = "tactical"
     scheduled_at: datetime
     duration_min: int = Field(default=60, ge=5, le=600)
-    facilitator_id: UUID | None = None
+    facilitator_id: UUID | None = None  # default: holder of the circle's Facilitator role
+    secretary_id: UUID | None = None  # default: holder of the circle's Secretary role
     participant_ids: list[UUID] | None = Field(default=None, max_length=100)
     tension_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
@@ -48,6 +50,7 @@ class MeetingUpdate(BaseModel):
     scheduled_at: datetime | None = None
     duration_min: int | None = Field(default=None, ge=5, le=600)
     facilitator_id: UUID | None = None
+    secretary_id: UUID | None = None
     notes: str | None = Field(default=None, max_length=20000)
     checkin_notes: str | None = Field(default=None, max_length=20000)
     status: Literal["scheduled", "cancelled"] | None = None
@@ -131,24 +134,26 @@ async def list_meetings(ctx: CtxDep, db: DbDep, circle_id: UUID | None = None, s
 async def create_meeting(body: MeetingCreate, ctx: CtxDep, db: DbDep) -> dict:
     require_write(ctx)
     await require_circle(db, ctx, body.circle_id)
+    # The circle's Facilitator and Secretary run the meeting; naming someone else makes them a substitute.
+    standard = await function_holders(db, ctx.org_id, body.circle_id)
+    facilitator = body.facilitator_id or standard[FACILITATOR] or ctx.user_id
+    secretary = body.secretary_id or standard[SECRETARY]
+    fac_sub = standard[FACILITATOR] is not None and facilitator != standard[FACILITATOR]
+    sec_sub = standard[SECRETARY] is not None and secretary != standard[SECRETARY]
     row = await q1(
         db,
-        """INSERT INTO meetings (organization_id, circle_id, title, meeting_type, scheduled_at, duration_min, facilitator_id, created_by, updated_by)
-           VALUES (:o, :c, :t, :mt, :s, :d, :f, :u, :u) RETURNING id""",
+        """INSERT INTO meetings (organization_id, circle_id, title, meeting_type, scheduled_at, duration_min, facilitator_id, secretary_id,
+                                 facilitator_is_substitute, secretary_is_substitute, created_by, updated_by)
+           VALUES (:o, :c, :t, :mt, :s, :d, :f, :sec, :fs, :ss, :u, :u) RETURNING id""",
         o=ctx.org_id, c=body.circle_id, t=body.title, mt=body.meeting_type, s=body.scheduled_at, d=body.duration_min,
-        f=body.facilitator_id or ctx.user_id, u=ctx.user_id,
+        f=facilitator, sec=secretary, fs=fac_sub, ss=sec_sub, u=ctx.user_id,
     )
     mid = row["id"]
     participants = body.participant_ids
     if participants is None:
-        holders = await q(
-            db,
-            """SELECT DISTINCT ra.user_id FROM role_assignments ra JOIN roles r ON r.id = ra.role_id AND r.deleted_at IS NULL
-               WHERE r.circle_id = :c AND ra.organization_id = :o AND ra.deleted_at IS NULL""",
-            c=body.circle_id, o=ctx.org_id,
-        )
-        participants = [h["user_id"] for h in holders]
-    participants = list({*participants, ctx.user_id})
+        # All members of the circle: role holders plus the representatives of its subcircles.
+        participants = [m["user_id"] for m in await circle_members(db, ctx.org_id, body.circle_id)]
+    participants = list({*participants, ctx.user_id, facilitator, *([secretary] if secretary else [])})
     for uid in participants:
         await x(db, "INSERT INTO meeting_participants (organization_id, meeting_id, user_id) VALUES (:o, :m, :u) ON CONFLICT DO NOTHING", o=ctx.org_id, m=mid, u=uid)
     pos = 0
@@ -219,9 +224,24 @@ async def meeting_detail(meeting_id: UUID, ctx: CtxDep, db: DbDep) -> dict:
            ORDER BY t.created_at""",
         c=m["circle_id"], o=ctx.org_id, m=meeting_id,
     )
+    sec = await q1(db, "SELECT display_name FROM users WHERE id = :u", u=m["secretary_id"]) if m["secretary_id"] else None
+    standard = await function_holders(db, ctx.org_id, m["circle_id"])
+    elections = await q(
+        db,
+        """SELECT e.id, e.status, r.name AS role_name FROM role_elections e JOIN roles r ON r.id = e.role_id
+           WHERE e.circle_id = :c AND e.organization_id = :o AND e.status IN ('nominating','proposed') ORDER BY e.created_at""",
+        c=m["circle_id"], o=ctx.org_id,
+    )
+    run = await _can_run(db, ctx, m) and ctx.level != "observer"
+    secretaries = await role_holder_ids(db, ctx.org_id, m["circle_id"], SECRETARY)
     return {
         **m,
         "circle_name": circle["name"] if circle else None,
+        "secretary_name": sec["display_name"] if sec else None,
+        "standard_facilitator_id": standard[FACILITATOR],
+        "standard_secretary_id": standard[SECRETARY],
+        "running_elections": elections,
+        "can_document": run or (ctx.level != "observer" and (ctx.user_id == m["secretary_id"] or ctx.user_id in secretaries)),
         "facilitator_name": fac["display_name"] if fac else None,
         "participants": participants,
         "agenda": agenda,
@@ -241,9 +261,25 @@ async def update_meeting(meeting_id: UUID, body: MeetingUpdate, ctx: CtxDep, db:
     m = await _meeting(db, ctx, meeting_id)
     if not await _can_run(db, ctx, m) and set(body.model_fields_set) - {"notes", "checkin_notes"}:
         raise err(403, "MEETING_FORBIDDEN", "Only the facilitator or a governance role can change the meeting setup.")
-    sets, params = set_clause(body.model_dump(exclude_unset=True), {"title", "scheduled_at", "duration_min", "facilitator_id", "notes", "checkin_notes", "status"})
+    data = body.model_dump(exclude_unset=True)
+    sets, params = set_clause(data, {"title", "scheduled_at", "duration_min", "facilitator_id", "secretary_id", "notes", "checkin_notes", "status"})
+    standard = await function_holders(db, ctx.org_id, m["circle_id"])
+    flags: dict[str, Any] = {}
+    for field, key, flag in (("facilitator_id", FACILITATOR, "facilitator_is_substitute"), ("secretary_id", SECRETARY, "secretary_is_substitute")):
+        if field in data:
+            flags[flag] = standard[key] is not None and data[field] != standard[key]
     if sets:
-        await x(db, f"UPDATE meetings SET {sets}, updated_at = NOW(), updated_by = :u WHERE id = :id", id=meeting_id, u=ctx.user_id, **params)  # noqa: S608
+        extra = "".join(f", {k} = :{k}" for k in flags)
+        await x(db, f"UPDATE meetings SET {sets}{extra}, updated_at = NOW(), updated_by = :u WHERE id = :id", id=meeting_id, u=ctx.user_id, **params, **flags)  # noqa: S608
+        for field in ("facilitator_id", "secretary_id"):
+            if data.get(field):
+                await x(db, "INSERT INTO meeting_participants (organization_id, meeting_id, user_id) VALUES (:o, :m, :u) ON CONFLICT DO NOTHING", o=ctx.org_id, m=meeting_id, u=data[field])
+        if "facilitator_id" in data or "secretary_id" in data:
+            await queue_calendar_event(db, ctx.org_id, meeting_id, "organizer_changed", {k: str(data[k]) for k in ("facilitator_id", "secretary_id") if data.get(k)})
+        if "scheduled_at" in data:
+            await queue_calendar_event(db, ctx.org_id, meeting_id, "rescheduled", {"scheduled_at": data["scheduled_at"].isoformat()})
+        if data.get("status") == "cancelled":
+            await queue_calendar_event(db, ctx.org_id, meeting_id, "cancelled", {})
     await db.commit()
     return {"ok": True}
 

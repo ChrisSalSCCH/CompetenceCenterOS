@@ -48,6 +48,10 @@ async def get_ctx(
     )
     if row is None:
         raise err(403, "NO_ORGANIZATION", "This account is not a member of any organization.")
+    # Ended terms of standard roles are closed lazily (throttled), so facilitator and secretary stay current.
+    from services.standard_roles import expire_assignments_throttled
+
+    await expire_assignments_throttled(db)
     return Ctx(
         user_id=user_id,
         org_id=row["organization_id"],
