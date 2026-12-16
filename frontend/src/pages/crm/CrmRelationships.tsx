@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Pill, Section } from '@/components/kit'
+import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Pill } from '@/components/kit'
 import { useGet } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { daysSince } from '@/lib/portfolio'

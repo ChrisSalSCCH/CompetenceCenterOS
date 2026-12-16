@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
 import { hierarchy, pack, tree } from 'd3-hierarchy'
+import type { HierarchyCircularNode } from 'd3-hierarchy'
 import { ChevronDown, ChevronRight, Minus, Plus, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, Pill } from '@/components/kit'
@@ -107,11 +108,10 @@ export function CircleMap({ data, selected, onSelect, filter, collapsed, focusId
   const drag = useRef<{ x: number; y: number } | null>(null)
 
   const root = useMemo(() => buildTree(data, collapsed, true, t('Organization')), [data, collapsed, t])
-  const nodes = useMemo(() => {
+  const nodes = useMemo<HierarchyCircularNode<Datum>[]>(() => {
     if (!root) return []
     const h = hierarchy(root).sum((d) => d.value ?? 0)
-    pack<Datum>().size([1000, 1000]).padding(12)(h)
-    return h.descendants()
+    return pack<Datum>().size([1000, 1000]).padding(12)(h).descendants()
   }, [root])
   const hits = useMemo(() => (root ? matchedIds(root, filter) : null), [root, filter])
   const focus = nodes.find((n) => n.data.id === focusId) ?? nodes[0]
