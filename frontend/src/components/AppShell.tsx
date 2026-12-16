@@ -32,6 +32,8 @@ interface NavDef {
   icon: typeof Network
   admin?: boolean
   end?: boolean
+  /** Hidden from the navigation; the pages stay reachable by URL. Remove the flag to show the entry again. */
+  hidden?: boolean
   children?: NavChild[]
 }
 
@@ -47,6 +49,7 @@ const NAV: NavDef[] = [
     to: '/projects',
     label: 'Project Portfolio',
     icon: Briefcase,
+    hidden: true,
     children: [
       { to: '/projects', label: 'Portfolio', end: true },
       { to: '/projects/customer', label: 'Customer Projects' },
@@ -60,6 +63,7 @@ const NAV: NavDef[] = [
     to: '/crm',
     label: 'CRM',
     icon: Building2,
+    hidden: true,
     children: [
       { to: '/crm', label: 'Dashboard', end: true },
       { to: '/crm/organizations', label: 'Companies' },
@@ -71,6 +75,7 @@ const NAV: NavDef[] = [
     to: '/sales',
     label: 'Sales',
     icon: Handshake,
+    hidden: true,
     children: [
       { to: '/sales', label: 'Pipeline', end: true },
       { to: '/sales/proposals', label: 'Proposals' },
@@ -83,6 +88,7 @@ const NAV: NavDef[] = [
     to: '/management',
     label: 'Management',
     icon: Gauge,
+    hidden: true,
     children: [
       { to: '/management', label: 'Cockpit', end: true },
       { to: '/management/forecast', label: 'Forecast' },
@@ -144,7 +150,7 @@ function NavList({ onNavigate }: Readonly<{ onNavigate?: () => void }>) {
   const { isAdmin } = useSession()
   return (
     <nav aria-label={t('Main navigation')} className="flex flex-col gap-0.5">
-      {NAV.filter((n) => !n.admin || isAdmin).map((n) =>
+      {NAV.filter((n) => !n.hidden && (!n.admin || isAdmin)).map((n) =>
         n.children ? (
           <NavGroup key={n.to} item={n} onNavigate={onNavigate} />
         ) : (

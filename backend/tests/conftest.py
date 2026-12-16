@@ -130,8 +130,8 @@ async def _test_engine():
 
     Prod guard: skip DB tests unless a dedicated ``TEST_DATABASE_URL`` is set and
     differs from the runtime ``DATABASE_URL``, so a test can never mutate the
-    app's runtime/prod database. (Enable the Testing integration to provision a
-    test DB.)
+    app's runtime/prod database. (The platform provisions the test DB when the
+    Testing and the Backend integration are both enabled, in either order.)
 
     Parallel note: to run integration tests with ``pytest -n auto``, give each
     xdist worker its own schema in this test DB and pin ``search_path`` to it
@@ -141,8 +141,9 @@ async def _test_engine():
     """
     if not _TEST_DATABASE_URL:
         pytest.skip(
-            "no TEST_DATABASE_URL — integration tests skipped. Enable the Testing "
-            "integration to provision a dedicated test database."
+            "no TEST_DATABASE_URL — integration tests skipped. The platform "
+            "provisions the dedicated test database once both the Testing and the "
+            "Backend integration are enabled; never point tests at DATABASE_URL."
         )
     if _RUNTIME_DATABASE_URL and _TEST_DATABASE_URL == _RUNTIME_DATABASE_URL:
         pytest.skip("TEST_DATABASE_URL must differ from the runtime DATABASE_URL (prod guard).")
